@@ -93,12 +93,197 @@ namespace LiveTranslatorOverlay.Core.Localization
             _strings["id"]["ReleaseNotes211"] = "Live Translator Overlay v2.1.1\n\nTANPA KUNCI ATAU GPU\nPengenalan suara multibahasa lokal berjalan di CPU. Pilih model seimbang (148 MB) atau lebih besar (488 MB). Model diunduh dan diverifikasi otomatis saat pertama dipakai. Tidak perlu Python atau pengaturan pengembang. Deteksi bahasa otomatis tersedia.\n\nTerjemahan Google tanpa kunci memerlukan internet. Suara tetap di komputer dengan mesin lokal. Penyedia cloud opsional. Paket Windows x64 menyertakan .NET dan runtime CPU, termasuk CPU lama. Memerlukan Windows 10/11.\n\nPilih bahasa yang diucapkan untuk hasil terbaik. Model lebih besar lebih lambat. Akurasi berbeda menurut bahasa dan rekaman; skor riset Inggris/Rusia sebelumnya tidak berlaku untuk model ini.";
             _strings["es"]["ReleaseNotes211"] = "Live Translator Overlay v2.1.1\n\nSIN CLAVE NI GPU\nEl reconocimiento local multilingüe funciona en CPU. Elige el modelo equilibrado (148 MB) o el mayor (488 MB). Se descarga y verifica automáticamente al empezar. No requiere Python ni configuración de desarrollo. Incluye detección automática del idioma.\n\nGoogle traduce sin clave y requiere internet. El audio se procesa en tu equipo con el motor local. Los proveedores de nube son opcionales. El paquete Windows x64 incluye .NET y soporte para CPU antiguas. Requiere Windows 10/11.\n\nSelecciona el idioma hablado para mejores resultados. El modelo mayor es más lento. La precisión varía; las cifras anteriores de investigación en inglés/ruso no corresponden a estos modelos.";
             _strings["ru"]["ReleaseNotes211"] = "Live Translator Overlay v2.1.1\n\nБЕЗ КЛЮЧА И ВИДЕОКАРТЫ\nЛокальное многоязычное распознавание работает на CPU. Выберите обычную (148 МБ) или большую (488 МБ) модель. При первом запуске модель загружается и проверяется автоматически. Python и настройка разработчика не нужны. Есть автоопределение языка.\n\nПеревод Google не требует ключа, но нужен интернет. При локальном распознавании звук остаётся на компьютере. Облачные сервисы необязательны. Пакет Windows x64 включает .NET и поддержку старых CPU. Нужна Windows 10/11.\n\nДля лучшего результата выберите язык речи. Большая модель медленнее. Точность зависит от языка и записи; прошлые исследовательские оценки английской/русской речи к этим моделям не относятся.";
-            _strings["en"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.6\n\nCONTINUOUS NONSTOP SPEECH TRACKING\nTracks long unbroken speech smoothly without waiting for silence pauses. Automatically locates low-energy inter-word valleys (~4.2-6.6 s) and deduplicates overlapping clause boundaries across Latin, Cyrillic, and CJK scripts while keeping calm per-sentence updates.\n\nDUAL-MODEL ACCURACY & GPU SPEED\nUnlocks Vulkan/Metal GPU acceleration across all local speech tiers (Base, Small, Large-v3-turbo) with Beam-2 GPU decoding (5.73% mixed FLEURS error), plus batched anti-repetition M2M-100 local translation and HTTP/2 connection pooling.";
-            _strings["id"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.6\n\nPELACAKAN BICARA PANJANG TANPA JEDA\nMengikuti pembicara yang berbicara panjang tanpa jeda secara mulus tanpa menunggu hening lama. Memotong otomatis pada lembah energi antarkata (~4,2-6,6 detik) dan menghapus kata tumpang-tindih di batas kalimat tanpa efek berkedip.\n\nAKURASI & KECEPATAN KEDUA MODEL\nMengaktifkan akselerasi GPU Vulkan/Metal di semua model suara lokal (Base, Small, Large-v3-turbo) dengan decoding Beam-2 (5,73% rata-rata error FLEURS), serta batching anti-repetisi pada terjemahan lokal M2M-100 dan koneksi HTTP/2.";
-            _strings["es"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.6\n\nSEGUIMIENTO DE HABLA CONTINUA SIN PAUSAS\nSigue discursos largos sin pausas dividiendo cláusulas en valles de baja energía (~4,2-6,6 s) y eliminando palabras repetidas entre fragmentos sin parpadeos.\n\nPRECISIÓN Y VELOCIDAD EN AMBOS MODELOS\nActiva aceleración GPU Vulkan/Metal en todos los modelos locales (Base, Small, Large-v3-turbo) con búsqueda Beam-2, además de traducción local M2M-100 por lotes sin repeticiones y conexiones HTTP/2.";
-            _strings["ru"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.6\n\nНЕПРЕРЫВНОЕ ОТСЛЕЖИВАНИЕ ДЛИННОЙ РЕЧИ БЕЗ ПАУЗ\nПлавно отслеживает непрерывную речь без пауз, разделяя фразы на участках минимальной энергии (~4,2-6,6 с) и убирая повторы на стыках без мерцания текста.\n\nТОЧНОСТЬ И СКОРОСТЬ ОБОИХ МОДЕЛЕЙ\nВключает GPU-ускорение Vulkan/Metal для всех локальных моделей речи (Base, Small, Large-v3-turbo) с декодированием Beam-2, а также пакетный перевод M2M-100 с защитой от повторов и пул соединений HTTP/2.";
+            _strings["en"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.7-beta\n\nWindows beta\n\nThis build is unfinished. To try the new avatar editor, open Profile → Edit profile → Avatar. Choose an expression, headwear, glasses and clothing, then save your look.\n\nThe stable download remains v1.1.6.";
+            _strings["id"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.7-beta\n\nBeta Windows\n\nPengembangan masih berlangsung. Buka Profil → Edit profil → Avatar untuk memilih ekspresi, aksesori kepala, kacamata, dan pakaian. Simpan tampilan setelah memilih.\n\nVersi stabil tetap v1.1.6.";
+            _strings["es"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.7-beta\n\nBeta para Windows\n\nEsta versión sigue en desarrollo. Abre Perfil → Editar perfil → Avatar para elegir la expresión, los accesorios y la ropa. Guarda los cambios.\n\nLa versión estable sigue siendo v1.1.6.";
+            _strings["ru"]["ReleaseNotes100"] = "Live Translator Overlay v1.1.7-beta\n\nБета-версия для Windows\n\nРазработка ещё не завершена. Откройте Профиль → Изменить профиль → Аватар. Выберите выражение лица, головной убор, очки и одежду, затем сохраните изменения.\n\nСтабильная версия — v1.1.6.";
+            _strings["en"]["FeedbackIncludeIntegrity"] = "Include an app file integrity check with this report";
+            _strings["id"]["FeedbackIncludeIntegrity"] = "Sertakan pemeriksaan integritas file aplikasi dalam laporan ini";
+            _strings["es"]["FeedbackIncludeIntegrity"] = "Incluir una comprobación de los archivos de la aplicación en este informe";
+            _strings["ru"]["FeedbackIncludeIntegrity"] = "Включить в отчёт проверку файлов приложения";
+            RegisterProfileAndUiStrings();
             SetLanguage("en");
         }
+
+        private void RegisterProfileAndUiStrings()
+        {
+            void Add(string key, string en, string id, string ru)
+            {
+                _strings["en"][key] = en;
+                _strings["id"][key] = id;
+                _strings["ru"][key] = ru;
+            }
+
+            Add("TabTranslate", "Translate", "Terjemah", "Перевод");
+            Add("TabProfiles", "Profiles", "Profil", "Профили");
+            Add("PetTitle", "Pip · Caption pet", "Pip · Teman takarir", "Пип · Спутник субтитров");
+            Add("PetGreeting", "Good morning!", "Selamat pagi!", "Доброе утро!");
+            Add("PetHint", "Pip shows live audio translations in a speech bubble.", "Pip menampilkan terjemahan audio langsung dalam balon percakapan.", "Пип показывает перевод речи в облачке.");
+            Add("PetSaveError", "Couldn't save this choice. It applies until you close Dev.", "Pilihan ini hanya berlaku sampai Dev ditutup karena gagal disimpan.", "Не удалось сохранить выбор. Он действует до закрытия Dev.");
+            Add("TabSettings", "Settings", "Setelan", "Настройки");
+            Add("OcrDrawingHint", "Drag to select screen area · Press Esc to cancel", "Seret untuk memilih area layar · Tekan Esc untuk batal", "Выделите область экрана · Esc для отмены");
+            Add("OcrAreaReady", "[Area selected. Click 'Start' for OCR]", "[Area dipilih. Klik 'Mulai' untuk OCR]", "[Область выбрана. Нажмите «Запустить OCR»]");
+            Add("OcrPackHint", "Need Japanese / other OCR? Open Windows Settings", "Butuh OCR Jepang / bahasa lain? Buka Pengaturan Windows", "Нужен OCR для японского / других языков? Открыть настройки Windows");
+            Add("SwapLanguagesTooltip", "Swap source and target languages", "Tukar bahasa asal dan tujuan", "Поменять языки местами");
+            Add("ProfileCustomizeTooltip", "Customize profile", "Kustomisasi profil", "Настроить профиль");
+            Add("ProfileSwitchTooltip", "Switch profile", "Ganti profil", "Сменить профиль");
+            Add("ProfileDuplicateTooltip", "Duplicate profile", "Duplikasi profil", "Дублировать профиль");
+            Add("ProfileDeleteTooltip", "Delete profile", "Hapus profil", "Удалить профиль");
+            Add("ProfileDeleteTitle", "Delete Profile", "Hapus Profil", "Удалить профиль");
+            Add("ProfileDeleteConfirm", "Delete profile \"{0}\"?", "Hapus profil \"{0}\"?", "Удалить профиль «{0}»?");
+            Add("ProfileCountLabel", "{0} profiles", "{0} profil", "Профилей: {0}");
+            Add("ProfileNewBtn", "New Profile", "Profil Baru", "Новый профиль");
+            Add("ProfileCustomizeBtn", "Customize", "Kustomisasi", "Настроить");
+            Add("ProfileOpenStudioBtn", "Open Profile Customization Studio", "Buka Studio Kustomisasi Profil", "Открыть студию профилей");
+            Add("RankingCardTitle", "Community Rankings", "Peringkat Komunitas", "Рейтинг сообщества");
+            Add("RankingAudioTimeFormat", "Active translation time: {0}", "Waktu terjemahan aktif: {0}", "Активный перевод: {0}");
+            Add("RankingStatusCounting", "Live translation active", "Terjemahan aktif", "Идёт перевод");
+            Add("RankingStatusIdleAfk", "Paused · waiting for speech", "Dijeda · menunggu suara", "Пауза · ожидание речи");
+            Add("RankingStatusStandby", "Active translation tracker", "Pelacak waktu terjemahan", "Учёт времени перевода");
+            Add("RankingOpenBtn", "View Community Rankings", "Lihat Peringkat Komunitas", "Открыть рейтинг");
+            Add("BtnOwnerGrants", "Payments & Beta grants", "Pembayaran & Akses Beta", "Платежи и доступ к бете");
+            Add("ProfileAppliedAudioLocked", "Profile appearance applied. Stop audio to switch speech engine or source language.", "Tampilan profil diterapkan. Hentikan audio untuk mengganti mesin suara atau bahasa asal.", "Стиль профиля применён. Остановите аудио для смены движка речи или исходного языка.");
+
+            Add("ProfileStudioTitle", "Customize Profile", "Kustomisasi Profil", "Настройка профиля");
+            Add("ProfileStudioNewTitle", "Create New Profile", "Buat Profil Baru", "Создание профиля");
+            Add("ProfileStudioSubtitle", "Personalize avatar, caption overlay style, typography, and language defaults", "Atur avatar, gaya overlay subtitle, tipografi, dan bahasa bawaan", "Настройте аватар, стиль субтитров, шрифт и языки по умолчанию");
+            Add("ProfileLivePreview", "Live Overlay Preview", "Pratinjau Overlay Langsung", "Предпросмотр оверлея");
+            Add("ProfileLiveOnDesktop", "Live on Desktop", "Tampil di Layar", "На экране");
+            Add("ProfileTemplates", "Starter Templates", "Template Awal", "Готовые шаблоны");
+            Add("ProfileTemplatesHint", "Apply a curated visual preset while keeping your profile name.", "Terapkan preset tampilan pilihan tanpa mengubah nama profil Anda.", "Применить готовый стиль с сохранением имени профиля.");
+            Add("ProfileIdentitySection", "Identity & Avatar", "Identitas & Avatar", "Профиль и аватар");
+            Add("ProfileName", "Profile Name", "Nama Profil", "Название профиля");
+            Add("ProfileSubtitle", "Tagline / Note", "Catatan Singkat", "Описание");
+            Add("ProfileChooseAvatar", "Choose Avatar", "Pilih Avatar", "Выберите аватар");
+            Add("ProfileUploadAvatar", "Upload Custom Image...", "Unggah Gambar...", "Загрузить фото...");
+            Add("ProfileUseGoogleAvatar", "Use Google Photo", "Pakai Foto Google", "Фото из Google");
+            Add("ProfileAccentColor", "Theme Accent Color", "Warna Aksen Tema", "Акцентный цвет");
+            Add("ProfileAppearanceSection", "Caption Surface & Typography", "Tampilan & Tipografi Subtitle", "Стиль и шрифт субтитров");
+            Add("ProfileSurfaceTheme", "Surface Theme", "Tema Latar", "Тема фона");
+            Add("ProfileBgOpacity", "Background Opacity", "Transparansi Latar", "Непрозрачность фона");
+            Add("ProfileCornerRadius", "Corner Radius", "Lengkungan Sudut", "Скругление углов");
+            Add("ProfileTranslatedColor", "Translated Text Color", "Warna Teks Terjemahan", "Цвет перевода");
+            Add("ProfileOriginalColor", "Original Text Color", "Warna Teks Asli", "Цвет оригинала");
+            Add("ProfileFontFamily", "Subtitle Font Family", "Jenis Font Subtitle", "Шрифт субтитров");
+            Add("ProfileMaxWidth", "Caption Max Width", "Lebar Maksimal Subtitle", "Макс. ширина");
+            Add("ProfileShowOriginal", "Show Original Text", "Tampilkan Teks Asli", "Показывать оригинал");
+            Add("ProfileShowSpeaker", "Show Speaker Label", "Tampilkan Label Pembicara", "Метка спикера");
+            Add("ProfileCompactMode", "Compact Padding", "Mode Ringkas", "Компактные отступы");
+            Add("ProfileHideCapture", "Hide from Screen Capture", "Sembunyikan dari Rekam Layar", "Скрыть от записи экрана");
+            Add("ProfileDefaultsSection", "Profile Language & Engine Defaults", "Bahasa & Mesin Bawaan Profil", "Языки и движок профиля");
+            Add("ProfileImport", "Import JSON", "Impor JSON", "Импорт JSON");
+            Add("ProfileExport", "Export JSON", "Ekspor JSON", "Экспорт JSON");
+            Add("ProfileReset", "Reset", "Reset", "Сбросить");
+            Add("BtnCancel", "Cancel", "Batal", "Отмена");
+            Add("ProfileSaveApply", "Save & Apply Profile", "Simpan & Terapkan Profil", "Сохранить и применить");
+
+            Add("GoogleSignInShort", "Sign in", "Masuk", "Войти");
+            Add("GoogleAccountTitle", "Google account", "Akun Google", "Аккаунт Google");
+            Add("GoogleAccountSubtitle", "Your name and photo for local profiles", "Nama dan foto untuk profil lokal", "Имя и фото для локальных профилей");
+            Add("GoogleSyncCardDesc", "Choose a Google account to create or reopen your profile on this PC.", "Pilih akun Google untuk membuat atau membuka kembali profil lokal.", "Выберите аккаунт Google, чтобы создать или открыть профиль на этом компьютере.");
+            Add("GoogleSignInExplain", "Choose a Google account in your browser. Your first sign-in creates a local profile. You can switch accounts later.", "Pilih akun Google di peramban. Aplikasi membuat profil lokal saat Anda masuk pertama kali. Anda bisa berganti akun kapan saja.", "Выберите аккаунт Google в браузере. При первом входе появится локальный профиль. Позже можно сменить аккаунт.");
+            Add("GoogleUnavailable", "Google sign-in is unavailable in this build. You can still use a local profile and translate without signing in.", "Versi aplikasi belum mendukung login Google. Anda tetap bisa memakai profil lokal dan menerjemahkan tanpa masuk.", "Вход через Google недоступен в этой сборке. Локальные профили и перевод работают без входа.");
+            Add("GoogleRetry", "Google couldn’t finish signing you in. Check your connection and try again.", "Login Google gagal. Periksa koneksi lalu coba lagi.", "Не удалось войти через Google. Проверьте подключение и повторите попытку.");
+            Add("GoogleContinueBtn", "Continue with Google", "Lanjutkan dengan Google", "Войти через Google");
+            Add("ProfileQuickStyles", "Styles", "Gaya", "Стили");
+            Add("DevCpuLabel", "Faster CPU mode · experimental", "Mode CPU cepat · eksperimental", "Ускоренный режим ЦП · эксперимент");
+            Add("DevCpuHint", "Whisper Base and local translation use the CPU. Digital silence can end a phrase sooner.", "Whisper Base dan terjemahan lokal memakai CPU. Hening digital dapat mengakhiri frasa lebih cepat.", "Whisper Base и локальный перевод работают на ЦП. При цифровой тишине фраза завершается быстрее.");
+            Add("ProfileUndo", "Undo", "Urungkan", "Отменить");
+            Add("ProfileGoogleOptional", "Connect to use your Google photo.", "Hubungkan akun untuk memakai foto Google.", "Подключите аккаунт для фото Google.");
+            Add("ProfileGoogleConnected", "Google connected · {0}", "Google terhubung · {0}", "Google подключён · {0}");
+            Add("GoogleCancelSignIn", "Cancel Browser Sign-In", "Batalkan Login Browser", "Отменить вход");
+            Add("GoogleManageBtn", "Manage", "Kelola", "Управление");
+            Add("GoogleSwitchAccount", "Switch Google Account", "Ganti Akun Google", "Сменить аккаунт Google");
+            Add("GoogleSignOut", "Sign Out", "Keluar", "Выйти");
+            Add("GoogleSignInPending", "Choose your account in the newest Google tab within 10 minutes.", "Pilih akun Anda di tab Google terbaru dalam 10 menit.", "Выберите аккаунт в последней вкладке Google в течение 10 минут.");
+            Add("GoogleSignInExpired", "Sign-in timed out. Close the old Google tab and start again here.", "Waktu login habis. Tutup tab Google lama lalu coba lagi dari aplikasi.", "Время входа истекло. Закройте старую вкладку Google и повторите вход здесь.");
+            Add("GoogleClientRejected", "Google rejected the app’s sign-in configuration. Contact the publisher or continue with a local profile.", "Google menolak konfigurasi login aplikasi. Hubungi penerbit atau gunakan profil lokal.", "Google отклонил настройки входа приложения. Обратитесь к издателю или используйте локальный профиль.");
+            Add("GoogleSignInSuccess", "Signed in as {0}.", "Masuk sebagai {0}.", "Выполнен вход: {0}.");
+            Add("GoogleSignInCanceled", "Google sign-in was canceled.", "Login Google dibatalkan.", "Вход через Google отменён.");
+            Add("GoogleSignedOutMsg", "Signed out from Google account.", "Berhasil keluar dari akun Google.", "Вы вышли из аккаунта Google.");
+            Add("GoogleAccountProfileCount", "{0} linked profiles on this PC", "Profil lokal yang terhubung · {0}", "Связанных профилей на компьютере · {0}");
+
+            Add("PublicProfileTab", "Profile", "Profil", "Профиль");
+            Add("StudioInfo", "About", "Info", "Профиль");
+            Add("StudioAvatar", "Avatar", "Avatar", "Аватар");
+            Add("StudioCover", "Banner", "Banner", "Баннер");
+            Add("StudioFrame", "Frame", "Bingkai", "Рамка");
+            Add("StudioFlair", "Flair", "Aksen", "Значок");
+            Add("StudioEditInfo", "Edit info", "Edit info", "Изменить");
+            Add("StudioCharacters", "Choose a character", "Pilih karakter", "Выберите персонажа");
+            Add("PortraitBuilder", "Build your avatar", "Buat avatar", "Создайте аватар");
+            Add("PortraitLooks", "Looks", "Gaya", "Образы");
+            Add("PortraitHead", "Head", "Kepala", "Голова");
+            Add("PortraitMood", "Mood", "Ekspresi", "Эмоции");
+            Add("PortraitHats", "Hats", "Topi", "Шапки");
+            Add("PortraitGlasses", "Glasses", "Kacamata", "Очки");
+            Add("PortraitOutfit", "Outfit", "Baju", "Одежда");
+            Add("PortraitClassic", "Classic", "Klasik", "Классика");
+            Add("PortraitFur", "Fur color", "Warna bulu", "Цвет шерсти");
+            Add("PortraitHatColor", "Headwear color", "Warna aksesori kepala", "Цвет головного убора");
+            Add("PortraitDye", "Clothing color", "Warna pakaian", "Цвет одежды");
+            Add("StudioScenes", "Banner art", "Ilustrasi banner", "Фон профиля");
+            Add("StudioTint", "Banner color", "Warna banner", "Цвет фона");
+            Add("StudioAccent", "Accent color", "Warna aksen", "Цвет акцента");
+            Add("StudioFrames", "Avatar frame", "Bingkai avatar", "Рамка аватара");
+            Add("StudioFlairs", "Avatar flair", "Aksen avatar", "Значок аватара");
+            Add("StudioPhoto", "Profile photo", "Foto profil", "Фото профиля");
+            Add("StudioUpload", "Choose photo", "Pilih foto", "Выбрать фото");
+            Add("StudioUploadCover", "Choose banner photo", "Pilih foto banner", "Выбрать фото для фона");
+            Add("StudioRemoveCover", "Remove photo", "Hapus foto", "Убрать фото");
+            Add("StudioCoverHint", "Wide photos work best. Your photo stays on this PC.", "Gunakan foto lebar. Foto tersimpan di komputer Anda.", "Лучше выбрать широкое фото. Оно останется на этом ПК.");
+            Add("StudioVisibility", "Community visibility", "Visibilitas komunitas", "Видимость в сообществе");
+            Add("StudioUsage", "List active hours in rankings", "Tampilkan jam aktif di peringkat", "Показывать время в рейтинге");
+            Add("StudioSupport", "Show total contributions", "Tampilkan total dukungan", "Показывать сумму взносов");
+            Add("StudioMedals", "Show earned badges", "Tampilkan lencana", "Показывать награды");
+            Add("StudioActive", "Active time", "Waktu aktif", "Время работы");
+            Add("StudioLevel", "Translation level", "Level terjemahan", "Уровень перевода");
+            Add("StudioHint", "Your photo and banner stay on this PC.", "Foto dan banner tersimpan di komputer Anda.", "Фото и фон хранятся на этом ПК.");
+            Add("StudioArt", "Character", "Karakter", "Персонаж");
+            Add("StudioFile", "My photo", "Foto saya", "Моё фото");
+            Add("StudioNameError", "Use 3 to 24 characters for your display name.", "Gunakan 3 hingga 24 karakter untuk nama tampilan.", "Длина имени должна быть от 3 до 24 символов.");
+            Add("StudioSyncError", "Your look was saved on this PC. The ranking service could not confirm your name or visibility changes. Check Community and try again.", "Tampilan tersimpan di komputer Anda. Layanan peringkat belum mengonfirmasi perubahan nama atau privasi. Periksa bagian Komunitas dan coba lagi.", "Оформление сохранено на этом ПК. Сервис рейтинга не подтвердил изменения имени или видимости. Проверьте раздел сообщества и повторите попытку.");
+            Add("StudioSaveError", "Couldn’t save the profile. Check file access and try again.", "Profil gagal disimpan. Periksa akses berkas lalu coba lagi.", "Не удалось сохранить профиль. Проверьте доступ к файлам.");
+            Add("StudioPhotoError", "Choose a valid PNG or JPEG image up to 64 megapixels.", "Pilih gambar PNG atau JPEG hingga 64 megapiksel.", "Выберите изображение PNG или JPEG до 64 Мп.");
+            Add("PublicProfileTitle", "Edit profile", "Edit profil", "Редактировать профиль");
+            Add("PublicProfileTitleShort", "Public Profile", "Profil Publik", "Публичный профиль");
+            Add("PublicProfileNewTitle", "Create profile", "Buat profil", "Создать профиль");
+            Add("PublicProfileSubtitle", "Customize your public identity and mix modular avatar parts", "Atur identitas publik dan padukan bagian avatar modular", "Настройте публичный профиль и соберите свой аватар");
+            Add("PublicProfilePreview", "Public Profile Preview", "Pratinjau Profil Publik", "Предпросмотр профиля");
+            Add("PublicProfileIdentity", "Public Identity", "Identitas Publik", "Публичные данные");
+            Add("PublicProfileDisplayName", "Display name", "Nama tampilan", "Имя");
+            Add("PublicProfileLangTag", "Languages", "Bahasa", "Языки");
+            Add("PublicProfileBio", "Bio", "Bio", "О себе");
+            Add("PublicProfileBioPlaceholder", "Modular public avatar & bio", "Avatar modular & bio publik", "Модульный аватар и описание");
+            Add("PublicProfileCombineParts", "Combine Avatar Parts", "Padukan Bagian Avatar", "Комбинация частей аватара");
+            Add("PublicProfileRandomize", "Shuffle", "Acak", "Случайно");
+            Add("PublicProfileSave", "Save changes", "Simpan perubahan", "Сохранить");
+            Add("PublicProfileEditBtn", "Edit profile", "Edit profil", "Изменить");
+            Add("BtnPrivacyTerms", "Privacy and terms", "Privasi & ketentuan", "Конфиденциальность");
+            Add("BtnLicenseSupport", "License / Support", "Lisensi / Dukungan", "Лицензия / Поддержка");
+            Add("BtnDeveloperTools", "Developer tools", "Alat pengembang", "Для разработчиков");
+            Add("BtnCopy", "Copy", "Salin", "Копировать");
+            Add("EngineLocal", "Local translation (advanced setup)", "Terjemahan lokal (pengaturan lanjutan)", "Локальный перевод (расширенный)");
+            Add("SttLocalBalanced", "Recommended · Offline All Languages", "Disarankan · Offline Semua Bahasa", "Рекомендуется · Офлайн все языки");
+            Add("SttLocalLarger", "Offline High Accuracy · All Languages", "Offline Akurasi Tinggi · Semua Bahasa", "Офлайн высокая точность · Все языки");
+            Add("EnterGroqKeyPrompt", "Enter a Groq API key", "Masukkan API key Groq", "Введите API-ключ Groq");
+            Add("GroqKeyEntered", "Groq key entered", "API key Groq terisi", "Ключ Groq введён");
+            Add("SpeechStopToChange", "Stop audio to change speech settings.", "Hentikan audio untuk mengubah pengaturan suara.", "Остановите аудио для смены настроек речи.");
+            Add("SpeechLocalHint", "No key needed. Downloads the model on first use.", "Tanpa kunci. Mengunduh model saat pertama digunakan.", "Без ключа. Модель загружается при первом запуске.");
+            Add("SpeechCloudHint", "Sends audio to the selected provider.", "Mengirim audio ke penyedia yang dipilih.", "Отправляет аудио выбранному провайдеру.");
+            Add("CaptionOnDevice", "This PC", "PC ini", "Этот компьютер");
+            Add("OfflineEngineReady", "Offline · M2M-100", "Luring · M2M-100", "Офлайн · M2M-100");
+            Add("OfflineSpeechReady", "Whisper Base is installed. Choose the spoken language for offline translation.", "Whisper Base sudah terpasang. Pilih bahasa yang diucapkan untuk terjemahan luring.", "Whisper Base установлен. Для перевода без интернета выберите язык речи.");
+            Add("CaptionProcessing", "Speech recognition · {0}\nText translation · {1}", "Pengenalan suara · {0}\nTerjemahan teks · {1}", "Распознавание речи · {0}\nПеревод текста · {1}");
+            Add("CaptionOnlineFallback", "{0} online ({1} as backup)", "{0} daring (cadangan {1})", "{0} онлайн ({1} в резерве)");
+            Add("CaptionCorrection", "Transcript correction · Groq online", "Koreksi transkrip · Groq daring", "Коррекция текста · Groq онлайн");
+            Add("SpeechHintLocalBalanced", "One universal model for all languages · Free, no API key needed · Downloads 148 MB once.", "Satu model universal untuk semua bahasa · Gratis tanpa API key · Unduh 148 MB sekali.", "Одна универсальная модель для всех языков · Бесплатно, без ключа · Скачается 148 МБ.");
+            Add("SpeechHintLocalLarger", "One universal larger model for all languages · Better accuracy on accents · Downloads 488 MB once (slower CPU).", "Satu model besar untuk semua bahasa · Lebih akurat untuk aksen · Unduh 488 MB sekali (CPU lebih lambat).", "Увеличенная модель для всех языков · Точнее для акцентов · Скачается 488 МБ (медленнее).");
+            Add("SpeechHintGroq", "Fast cloud Whisper for all languages · Uses your Groq API key · Estimated speaker labels.", "Whisper cloud cepat untuk semua bahasa · Memakai Groq API key Anda · Label pembicara perkiraan.", "Быстрый облачный Whisper для всех языков · Нужен Groq API-ключ · Примерные спикеры.");
+            Add("SpeechHintDeepgram", "Real-time cloud streaming · Best multi-speaker separation · Uses your Deepgram API key.", "Streaming cloud real-time · Pemisahan pembicara terbaik · Memakai Deepgram API key Anda.", "Потоковый облачный режим · Лучшее разделение спикеров · Нужен Deepgram API-ключ.");
+        }
+
+
 
         public void SetLanguage(string langCode)
         {
@@ -222,6 +407,21 @@ namespace LiveTranslatorOverlay.Core.Localization
                 // Audio STT
                 ["TitleAudio"] = "Audio Transcription",
                 ["LblSttMode"] = "STT Mode:",
+                ["SpeechLocalOption"] = "Local · {0}",
+                ["SpeechAutoOption"] = "Local · Auto",
+                ["SpeechLocalIdle"] = "On-device transcription needs no key. The model downloads on first use. Larger models can be slow on CPU.",
+                ["LocalSpeechLanguageChoices"] = "Benchmarked speech languages appear first. Other supported languages follow.",
+                ["OfflineLanguageChoices"] = "Offline translation needs an explicit source and target. Only compatible languages are listed.",
+                ["SpeechAutoIdle"] = "Auto selects Turbo when GPU support is detected, or Base otherwise. The model downloads on first use.",
+                ["SpeechCudaFastOption"] = "Local · CUDA Fast (Turbo / GigaAM-v3)",
+                ["GroqCorrectionOptIn"] = "Send Indonesian transcript text to Groq for correction ({0})",
+                ["SpeechCudaAccurateOption"] = "Local · CUDA High Accuracy (Large-v3)",
+                ["SpeechCudaFastIdle"] = "Uses persistent CUDA faster-whisper Turbo (and GigaAM-v3 for Russian) on your RTX GPU. Requires developer CUDA setup.",
+                ["SpeechCudaAccurateIdle"] = "Uses persistent CUDA faster-whisper Large-v3 on your RTX GPU for highest offline accuracy. Requires developer CUDA setup.",
+                ["SpeechCloudIdle"] = "Audio is sent to {0}.",
+                ["SpeechStarting"] = "Starting speech recognition…",
+                ["SpeechRunning"] = "In use · {0}. Stop audio to change speech settings.",
+                ["SpeechTiming"] = "Transcription {0} ms · Translation {1} ms",
                 ["SttDeepgram"] = "Deepgram (Cloud · Speakers)",
                 ["SttGroq"] = "Groq Whisper (Cloud)",
                 ["LblFontSize"] = "Subtitle Font Size:",
@@ -415,6 +615,21 @@ namespace LiveTranslatorOverlay.Core.Localization
                 // Audio STT
                 ["TitleAudio"] = "Transkripsi Audio",
                 ["LblSttMode"] = "Mode STT:",
+                ["SpeechLocalOption"] = "Lokal · {0}",
+                ["SpeechAutoOption"] = "Lokal · Otomatis",
+                ["SpeechLocalIdle"] = "Transkripsi lokal tidak memerlukan kunci API. Model diunduh saat pertama kali digunakan. Model yang lebih besar bisa lambat di CPU.",
+                ["LocalSpeechLanguageChoices"] = "Bahasa transkripsi yang sudah diuji ditampilkan lebih dulu, lalu bahasa lain yang didukung.",
+                ["OfflineLanguageChoices"] = "Terjemahan offline memerlukan bahasa sumber dan tujuan yang spesifik. Daftar hanya menampilkan bahasa yang didukung.",
+                ["SpeechAutoIdle"] = "Mode otomatis memilih Turbo jika dukungan GPU terdeteksi, atau Base jika tidak. Model diunduh saat pertama kali digunakan.",
+                ["SpeechCudaFastOption"] = "Lokal · CUDA Cepat (Turbo / GigaAM-v3)",
+                ["GroqCorrectionOptIn"] = "Kirim teks transkrip bahasa Indonesia ke Groq untuk dikoreksi ({0})",
+                ["SpeechCudaAccurateOption"] = "Lokal · CUDA Akurasi Tinggi (Large-v3)",
+                ["SpeechCudaFastIdle"] = "Menggunakan CUDA faster-whisper Turbo persisten (dan GigaAM-v3 untuk Rusia) di GPU RTX. Memerlukan penyiapan CUDA pengembang.",
+                ["SpeechCudaAccurateIdle"] = "Menggunakan CUDA faster-whisper Large-v3 persisten di GPU RTX untuk akurasi lokal tertinggi. Memerlukan penyiapan CUDA pengembang.",
+                ["SpeechCloudIdle"] = "Audio dikirim ke {0}.",
+                ["SpeechStarting"] = "Memulai transkripsi…",
+                ["SpeechRunning"] = "Sedang digunakan · {0}. Hentikan audio untuk mengubah pengaturan transkripsi.",
+                ["SpeechTiming"] = "Transkripsi {0} ms · Terjemahan {1} ms",
                 ["SttDeepgram"] = "Deepgram (Cloud · Speakers)",
                 ["SttGroq"] = "Groq Whisper (Cloud)",
                 ["LblFontSize"] = "Ukuran Font Subtitle:",
@@ -609,6 +824,21 @@ namespace LiveTranslatorOverlay.Core.Localization
                 // Audio STT
                 ["TitleAudio"] = "Транскрипция аудио",
                 ["LblSttMode"] = "Режим STT:",
+                ["SpeechLocalOption"] = "Локально · {0}",
+                ["SpeechAutoOption"] = "Локально · Авто",
+                ["SpeechLocalIdle"] = "Распознавание на устройстве работает без API-ключа. Модель загружается при первом использовании. Большие модели могут работать медленно на CPU.",
+                ["LocalSpeechLanguageChoices"] = "Сначала показаны языки, на которых проверяли распознавание, затем остальные поддерживаемые языки.",
+                ["OfflineLanguageChoices"] = "Для перевода без интернета выберите исходный и целевой языки. В списках доступны только совместимые языки.",
+                ["SpeechAutoIdle"] = "При обнаружении поддержки GPU выбирается Turbo, иначе — Base. Модель загружается при первом использовании.",
+                ["SpeechCudaFastOption"] = "Локально · CUDA Быстро (Turbo / GigaAM-v3)",
+                ["GroqCorrectionOptIn"] = "Отправлять текст индонезийской речи в Groq для исправления ({0})",
+                ["SpeechCudaAccurateOption"] = "Локально · CUDA Высокая точность (Large-v3)",
+                ["SpeechCudaFastIdle"] = "Использует постоянный процесс CUDA faster-whisper Turbo (и GigaAM-v3 для русского) на вашем GPU RTX. Требуется настройка CUDA для разработчиков.",
+                ["SpeechCudaAccurateIdle"] = "Использует постоянный процесс CUDA faster-whisper Large-v3 на вашем GPU RTX для максимальной офлайн-точности. Требуется настройка CUDA для разработчиков.",
+                ["SpeechCloudIdle"] = "Аудио отправляется в {0}.",
+                ["SpeechStarting"] = "Запуск распознавания речи…",
+                ["SpeechRunning"] = "Используется · {0}. Остановите запись, чтобы изменить настройки распознавания.",
+                ["SpeechTiming"] = "Распознавание {0} мс · Перевод {1} мс",
                 ["SttDeepgram"] = "Deepgram (Облако · Спикеры)",
                 ["SttGroq"] = "Groq Whisper (Облако)",
                 ["LblFontSize"] = "Размер шрифта субтитров:",

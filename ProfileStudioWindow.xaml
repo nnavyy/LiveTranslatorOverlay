@@ -1,0 +1,296 @@
+<Window x:Class="LiveTranslatorOverlay.ProfileStudioWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit profile" Width="964" Height="766" MinWidth="740" MinHeight="520"
+        WindowStartupLocation="CenterOwner" Background="#101114" Foreground="#F6F7FB"
+        FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/LiveTranslatorOverlay;component/Themes/Icons.xaml"/>
+                <ResourceDictionary Source="pack://application:,,,/LiveTranslatorOverlay;component/Themes/DesignSystem.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="StudioButton" TargetType="Button">
+                <Setter Property="Foreground" Value="#F3F5F9"/>
+                <Setter Property="Background" Value="#25272E"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="14,8"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border CornerRadius="14" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+                                <Grid>
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                                    <Border x:Name="Feedback" CornerRadius="10" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Feedback" Property="Background" Value="#0FFFFFFF"/></Trigger>
+                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Feedback" Property="Background" Value="#30000000"/></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="White"/></Trigger>
+                                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".42"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="PhotoEdit" TargetType="Button" BasedOn="{StaticResource StudioButton}">
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            </Style>
+            <Style x:Key="EditorTab" TargetType="RadioButton">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Foreground" Value="#ADB1BF"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Padding" Value="3,11"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Line" Background="Transparent" BorderThickness="0,0,0,2" Padding="{TemplateBinding Padding}">
+                                <Viewbox StretchDirection="DownOnly">
+                                    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Viewbox>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="Foreground" Value="White"/>
+                                    <Setter TargetName="Line" Property="BorderBrush" Value="#70B9FF"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="White"/></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Line" Property="Background" Value="#343842"/></Trigger>
+                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Line" Property="Background" Value="#24262E"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="StudioLabel" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="#CBCFD9"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Margin" Value="0,0,0,7"/>
+            </Style>
+            <Style x:Key="StudioHeading" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="16"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="#F6F7FB"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Geometry x:Key="EditGlyph">M3,17 L3,21 7,21 21,7 17,3 Z M14,6 L18,10</Geometry>
+            <Style x:Key="EditDisc" TargetType="Border">
+                <Setter Property="Background" Value="#DC15191F"/>
+                <Setter Property="CornerRadius" Value="17"/>
+                <Setter Property="BorderBrush" Value="#48FFFFFF"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Width" Value="32"/>
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="24,18,24,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,17">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="BtnUndoLook" Style="{StaticResource StudioButton}" Click="UndoLook_Click"
+                        Content="Undo" ToolTip="Ctrl+Z" Padding="13,6" IsEnabled="False"/>
+                <Button x:Name="BtnResetTemplate" Click="BtnResetTemplate_Click" Style="{StaticResource StudioButton}" Margin="8,0" Padding="13,6">
+                    <TextBlock x:Name="TxtBtnReset" Text="Reset"/>
+                </Button>
+                <Button x:Name="MoreActions" Style="{StaticResource StudioButton}" Padding="8,0" Click="MoreActions_Click"
+                        AutomationProperties.Name="Profile files" ToolTip="Import or export a profile">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem x:Name="BtnImportJson" Header="Import JSON" Click="BtnImportJson_Click"/>
+                            <MenuItem x:Name="BtnExportJson" Header="Export JSON" Click="BtnExportJson_Click"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                    <Path Fill="#E4E6EC" Data="M0 3 A2 2 0 1 1 4 3 A2 2 0 1 1 0 3 M7 3 A2 2 0 1 1 11 3 A2 2 0 1 1 7 3 M14 3 A2 2 0 1 1 18 3 A2 2 0 1 1 14 3"/>
+                </Button>
+            </StackPanel>
+            <TextBlock x:Name="TxtStudioTitle" FontSize="24" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="39*" MinWidth="288"/>
+                <ColumnDefinition Width="26"/>
+                <ColumnDefinition Width="61*"/>
+            </Grid.ColumnDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+                <StackPanel Margin="0,0,3,0">
+                    <Border Background="#1A1C22" CornerRadius="16" BorderBrush="#30333B" BorderThickness="1">
+                        <StackPanel>
+                            <Button x:Name="EditCover" Click="EditCover_Click" Style="{StaticResource PhotoEdit}" AutomationProperties.Name="Edit banner">
+                                <Grid>
+                                    <ContentControl x:Name="BannerPreviewHost" Height="132" HorizontalContentAlignment="Stretch"/>
+                                    <Border Style="{StaticResource EditDisc}" VerticalAlignment="Top" Margin="0,12,12,0">
+                                        <Path Data="{StaticResource EditGlyph}" Stroke="White" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform"/>
+                                    </Border>
+                                </Grid>
+                            </Button>
+                            <DockPanel x:Name="PortraitRow" Margin="17,-60,17,0">
+                                <Button x:Name="EditPortrait" DockPanel.Dock="Left" Click="EditPortrait_Click" Style="{StaticResource PhotoEdit}" AutomationProperties.Name="Edit avatar">
+                                    <Grid>
+                                        <Border CornerRadius="120" Background="#1A1C22" Padding="2">
+                                            <ContentControl x:Name="AvatarPreviewHost" Width="112" Height="112"/>
+                                        </Border>
+                                        <Border x:Name="PortraitPencil" Style="{StaticResource EditDisc}" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="1,0,0,4">
+                                            <Path Data="{StaticResource EditGlyph}" Stroke="White" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform"/>
+                                        </Border>
+                                    </Grid>
+                                </Button>
+                            </DockPanel>
+                            <StackPanel Margin="20,6,20,18">
+                                <DockPanel>
+                                    <Button x:Name="EditDetails" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0"
+                                            Padding="13,6" Background="Transparent" BorderBrush="#626672" Click="EditDetails_Click"
+                                            Style="{StaticResource StudioButton}" Content="Edit info"/>
+                                    <TextBlock x:Name="PreviewNameText" FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <TextBlock x:Name="PreviewLangText" FontSize="13" FontWeight="SemiBold" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="PreviewBioText" FontSize="14" Foreground="#D2D5DD" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                <Border Height="1" Background="#343740" Margin="0,17,0,13"/>
+                                <UniformGrid Columns="2">
+                                    <StackPanel>
+                                        <TextBlock x:Name="PreviewHoursText" FontSize="17" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="LblLivePreview" FontSize="12" Foreground="#AEB3C0" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="12,0,0,0">
+                                        <TextBlock x:Name="PreviewLevel" FontSize="17" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="LblLevel" FontSize="12" Foreground="#AEB3C0" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <ContentControl x:Name="PreviewBadgeShelfHost" Margin="0,14,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="DevAppearance" Margin="1,19,1,0">
+                        <TextBlock x:Name="LblQuickLooks" Style="{StaticResource StudioHeading}" Margin="0,0,0,10"/>
+                        <UniformGrid x:Name="QuickLooks" Columns="4" Margin="-3,0,-3,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <Grid>
+                    <Border Background="#33363F" Height="1" VerticalAlignment="Bottom"/>
+                    <UniformGrid Rows="1">
+                        <RadioButton x:Name="PartTabInfo" Content="About" Style="{StaticResource EditorTab}" Checked="PartTab_Checked"/>
+                        <RadioButton x:Name="PartTabCharacter" Content="Avatar" Style="{StaticResource EditorTab}" Checked="PartTab_Checked" IsChecked="True"/>
+                        <RadioButton x:Name="PartTabBanner" Content="Banner" Style="{StaticResource EditorTab}" Checked="PartTab_Checked"/>
+                        <RadioButton x:Name="PartTabFrame" Content="Frame" Style="{StaticResource EditorTab}" Checked="PartTab_Checked"/>
+                        <RadioButton x:Name="PartTabFlair" Content="Flair" Style="{StaticResource EditorTab}" Checked="PartTab_Checked"/>
+                    </UniformGrid>
+                </Grid>
+                <ScrollViewer x:Name="OptionsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+                    <Grid Margin="1,20,6,0">
+                        <StackPanel x:Name="InfoPanel" Visibility="Collapsed">
+                            <StackPanel.Resources>
+                                <Style TargetType="CheckBox" BasedOn="{StaticResource ModernToggleSwitch}">
+                                    <Setter Property="DockPanel.Dock" Value="Right"/>
+                                    <EventSetter Event="Checked" Handler="VisibilityToggle_Changed"/>
+                                    <EventSetter Event="Unchecked" Handler="VisibilityToggle_Changed"/>
+                                </Style>
+                            </StackPanel.Resources>
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock x:Name="LblProfileName" Style="{StaticResource StudioLabel}"/>
+                                    <TextBox x:Name="TxtProfileName" AutomationProperties.LabeledBy="{Binding ElementName=LblProfileName}" MaxLength="24" FontSize="14" Padding="12,10" TextChanged="IdentityField_Changed"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock x:Name="LblProfileLangTag" Style="{StaticResource StudioLabel}"/>
+                                    <TextBox x:Name="TxtProfileLangTag" AutomationProperties.LabeledBy="{Binding ElementName=LblProfileLangTag}" MaxLength="24" FontSize="14" Padding="12,10" ToolTip="EN · JP · ID" TextChanged="IdentityField_Changed"/>
+                                </StackPanel>
+                            </Grid>
+                            <DockPanel>
+                                <TextBlock x:Name="BioCounter" DockPanel.Dock="Right" Foreground="#AEB3C0" FontSize="12"/>
+                                <TextBlock x:Name="LblProfileBio" Style="{StaticResource StudioLabel}"/>
+                            </DockPanel>
+                            <TextBox x:Name="TxtProfileBio" AutomationProperties.LabeledBy="{Binding ElementName=LblProfileBio}" TextWrapping="Wrap" MinHeight="84" MaxLength="80" Padding="12,10" FontSize="14" TextChanged="IdentityField_Changed"/>
+                            <TextBlock x:Name="LblVisibility" Style="{StaticResource StudioHeading}" Margin="0,24,0,0"/>
+                            <DockPanel Margin="0,15,0,0">
+                                <CheckBox x:Name="ChkPublicUsage" AutomationProperties.LabeledBy="{Binding ElementName=UsageLabel}"/>
+                                <TextBlock x:Name="UsageLabel" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,15,0,0">
+                                <CheckBox x:Name="ChkPublicSupport" AutomationProperties.LabeledBy="{Binding ElementName=SupportLabel}"/>
+                                <TextBlock x:Name="SupportLabel" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,15,0,0">
+                                <CheckBox x:Name="ChkShowBadges" IsChecked="True" AutomationProperties.LabeledBy="{Binding ElementName=BadgeLabel}"/>
+                                <TextBlock x:Name="BadgeLabel" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <StackPanel x:Name="CardAvatarBuilder">
+                            <DockPanel Margin="0,0,0,13">
+                                <Button x:Name="BtnRandomizeAvatar" DockPanel.Dock="Right" Click="BtnRandomizeAvatar_Click" Style="{StaticResource StudioButton}" Padding="12,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconSparkles}" Stroke="#E2E7F0" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0"/>
+                                        <TextBlock x:Name="TxtBtnRandomize"/>
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock x:Name="LblPrimaryOptions" Style="{StaticResource StudioHeading}"/>
+                            </DockPanel>
+                            <WrapPanel x:Name="PortraitTabs" Margin="-2,0,-4,6"/>
+                            <UniformGrid x:Name="PanelPrimaryOptions" Columns="4" Margin="-5,0,-5,0"/>
+                            <StackPanel x:Name="SectionPrimaryColors" Margin="0,15,0,0">
+                                <TextBlock x:Name="LblPrimaryColor" Style="{StaticResource StudioHeading}" Margin="0,0,0,9"/>
+                                <WrapPanel x:Name="PanelPrimaryColors"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PhotoPanel" Margin="0,16,0,0">
+                                <TextBlock x:Name="PhotoHeading" Style="{StaticResource StudioHeading}" Margin="0,0,0,11"/>
+                                <WrapPanel>
+                                    <Button x:Name="BtnUploadAvatar" Click="BtnUploadAvatar_Click" Style="{StaticResource StudioButton}" Margin="0,0,8,8"/>
+                                    <Button x:Name="BtnStudioGoogle" Style="{StaticResource GoogleSignInButton}" Click="ConnectGoogle_Click" Margin="0,0,0,8">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Image Source="{StaticResource GoogleGLogo}" Width="16" Height="16" Margin="0,0,10,0"/>
+                                            <TextBlock x:Name="LblStudioGoogle" FontSize="13"/>
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
+                                <WrapPanel>
+                                    <RadioButton x:Name="RbSourceBuilder" Content="Character" Style="{StaticResource SegmentedTabRadioButton}" Padding="10,5" IsChecked="True" Checked="AvatarSource_Checked"/>
+                                    <RadioButton x:Name="RbSourceGoogle" Content="Google" Style="{StaticResource SegmentedTabRadioButton}" Padding="10,5" Checked="AvatarSource_Checked" Visibility="Collapsed"/>
+                                    <RadioButton x:Name="RbSourceCustom" Content="Uploaded" Style="{StaticResource SegmentedTabRadioButton}" Padding="10,5" Checked="AvatarSource_Checked" Visibility="Collapsed"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="StudioAccountStatus" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="#AEB3C0" FontSize="12"/>
+                            </StackPanel>
+                            <StackPanel x:Name="CoverPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                <WrapPanel>
+                                    <Button x:Name="BtnUploadCover" Style="{StaticResource StudioButton}" Click="UploadCover_Click" Margin="0,0,8,8"/>
+                                    <Button x:Name="BtnRemoveCover" Style="{StaticResource StudioButton}" Click="RemoveCover_Click" Margin="0,0,0,8"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="CoverHint" TextWrapping="Wrap" Foreground="#AEB3C0" FontSize="12"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,16,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="BtnCancel" Click="BtnCancel_Click" Style="{StaticResource StudioButton}" MinWidth="92" Margin="0,0,8,0"/>
+                <Button x:Name="BtnSaveProfile" Click="BtnSaveProfile_Click" Style="{StaticResource StudioButton}" Background="#2668D3" MinWidth="130" Padding="18,9">
+                    <TextBlock x:Name="TxtBtnSaveProfile"/>
+                </Button>
+            </StackPanel>
+            <TextBlock x:Name="TxtStatusHint" Foreground="#ADB1BD" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+        </DockPanel>
+    </Grid>
+</Window>

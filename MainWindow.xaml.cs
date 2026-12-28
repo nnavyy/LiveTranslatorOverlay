@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -15,6 +17,8 @@ using System.Windows.Shapes;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using LiveTranslatorOverlay.Core;
+using LiveTranslatorOverlay.Core.Auth;
+using LiveTranslatorOverlay.Core.Profiles;
 using LiveTranslatorOverlay.Core.Translation;
 using LiveTranslatorOverlay.Core.Localization;
 using LiveTranslatorOverlay.Core.Update;
@@ -51,7 +55,20 @@ public partial class MainWindow : Window
 
     // Extras
     private HistoryWindow? _historyWindow;
+    private ProfileStudioWindow? _profileStudioWindow;
+    private GoogleAccountWindow? _googleAccountWindow;
+    private DeveloperWindow? _developerWindow;
     private readonly TranslationHistory _historyBuffer = new();
+    private const double DefaultCaptionMaxWidth = 900;
+
+    // Public Profile & Google Auth state
+    private UserProfile _activeProfile = new();
+    private bool _isApplyingProfile = false;
+    private readonly EventHandler _onLocaleChangedHandler;
+    private readonly EventHandler<UserProfile> _onActiveProfileChangedHandler;
+    private readonly EventHandler _onProfilesChangedHandler;
+    private readonly EventHandler<GoogleAccountSession?> _onGoogleSessionChangedHandler;
+    private readonly EventHandler<QuotaInfo> _onQuotaChangedHandler;
 
     // Returns the history version at the time of clearing so an open window can drop in-flight entries.
     public long ClearHistoryBuffer()
@@ -94,13 +111,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        if (AppBranding.LoadWindowIcon() is { } appIcon) Icon = appIcon;
-        if (AppBranding.LoadLogoImage() is { } appLogo) ImgHeaderLogo.Source = appLogo;
+        Icon = UiAssets.AppIcon;
+        if (ImgPanelLogo != null) ImgPanelLogo.Source = UiAssets.LogoMark;
         TxtInstalledVersion.Text = $"Installed {AppVersion.DisplayString}";
         if (App.IsDeveloperMode)
         {
-            BtnDeveloper.Visibility = Visibility.Visible;
-            BtnOwnerGrants.Visibility = Visibility.Visible;
+            if (ColNavDeveloper != null) ColNavDeveloper.Width = GridLength.Auto;
+            if (BtnDeveloperWindow != null) BtnDeveloperWindow.Visibility = Visibility.Visible;
             DeveloperBadge.Visibility = Visibility.Visible;
             Title = $"Live Translator Overlay {AppVersion.DisplayString} — Developer mode";
         }
@@ -141,8 +158,39 @@ public partial class MainWindow : Window
             ChkHideAllWindows.IsChecked = loadedSettings.HideFromCapture;
         }
 
+
+        _activeProfile = ProfileManager.Instance.GetActiveProfile();
+
+        _onLocaleChangedHandler = (_, _) => Dispatcher.Invoke(ApplyLocalization);
+        _onActiveProfileChangedHandler = (_, profile) => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsLoaded) ApplyProfile(profile);
+        });
+        _onProfilesChangedHandler = (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsLoaded)
+            {
+                _activeProfile = ProfileManager.Instance.GetActiveProfile();
+                RenderProfileCards();
+                ShowAudioUsage(_usageClock.CurrentTotal);
+            }
+        });
+        _onGoogleSessionChangedHandler = (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsLoaded)
+            {
+                UpdateGoogleAccountUi();
+                RenderProfileCards();
+                ShowAudioUsage(_usageClock.CurrentTotal);
+            }
+        });
+        _onQuotaChangedHandler = (_, _) => Dispatcher.BeginInvoke(UpdateProviderUi);
+
         LocalizationManager.Instance.SetLanguage(loadedSettings.UiLanguage);
-        LocalizationManager.Instance.LanguageChanged += (s, e) => Dispatcher.Invoke(ApplyLocalization);
+        LocalizationManager.Instance.LanguageChanged += _onLocaleChangedHandler;
+        ProfileManager.Instance.ActiveProfileChanged += _onActiveProfileChangedHandler;
+        ProfileManager.Instance.ProfilesChanged += _onProfilesChangedHandler;
+        GoogleAuthService.Instance.SessionChanged += _onGoogleSessionChangedHandler;
         ApplyLocalization();
         
         // Preserve online choices as optional providers.
@@ -167,15 +215,18 @@ public partial class MainWindow : Window
         SortLanguageComboBoxAscending(CmbTargetLang);
         UpdateScriptStyleVisibilityAndOptions(animate: false);
 
-        QuotaTracker.Instance.QuotaChanged += (s, info) =>
-        {
-            Dispatcher.BeginInvoke(UpdateProviderUi);
-        };
+        QuotaTracker.Instance.QuotaChanged += _onQuotaChangedHandler;
 
         CaptureExclusion.Initialize();
         CaptureExclusion.ScreenshotOccurred += () => Dispatcher.Invoke(() => this.Opacity = 0);
         CaptureExclusion.ScreenshotFinished += () => Dispatcher.Invoke(() => this.Opacity = 1);
 
+        this.PreviewKeyDown += MainWindow_PreviewKeyDown;
+        this.SizeChanged += (_, _) =>
+        {
+            UpdateControlPanelBounds();
+            ClampCaptionBarToScreen();
+        };
         this.Closing += MainWindow_Closing;
 
         this.Loaded += (s, e) =>
@@ -186,21 +237,26 @@ public partial class MainWindow : Window
             QuotaTracker.Instance.Initialize(loadedSettings.GroqApiKey, loadedSettings.EngineIndex, loadedSettings.SttModeIndex);
             UpdateProviderUi();
 
+            if (double.IsFinite(loadedSettings.ControlPanelLeft) && double.IsFinite(loadedSettings.ControlPanelTop)
+                && loadedSettings.ControlPanelLeft >= 0 && loadedSettings.ControlPanelTop >= 0)
+            {
+                Canvas.SetLeft(ControlPanelContainer, loadedSettings.ControlPanelLeft);
+                Canvas.SetTop(ControlPanelContainer, loadedSettings.ControlPanelTop);
+            }
+            UpdateControlPanelBounds();
+
             if (loadedSettings.CaptionLeft != -1 && loadedSettings.CaptionTop != -1)
             {
-                double maxAllowedLeft = this.ActualWidth - 400 - 20;
-                double safeLeft = Math.Max(20, Math.Min(loadedSettings.CaptionLeft, maxAllowedLeft));
-                double safeTop = Math.Max(20, Math.Min(loadedSettings.CaptionTop, this.ActualHeight - 60)); // Approximate height
-                Canvas.SetLeft(CaptionBar, safeLeft);
-                Canvas.SetTop(CaptionBar, safeTop);
-                CaptionBar.MaxWidth = Math.Max(400, Math.Min(900, this.ActualWidth - safeLeft - 20));
+                Canvas.SetLeft(CaptionBar, loadedSettings.CaptionLeft);
+                Canvas.SetTop(CaptionBar, loadedSettings.CaptionTop);
+                ClampCaptionBarToScreen();
             }
             else
             {
                 double defaultLeft = (this.ActualWidth - 400) / 2;
                 Canvas.SetLeft(CaptionBar, defaultLeft);
-                Canvas.SetTop(CaptionBar, this.ActualHeight - 140); // Lifted slightly for better UX
-                CaptionBar.MaxWidth = Math.Max(400, Math.Min(900, this.ActualWidth - defaultLeft - 20));
+                Canvas.SetTop(CaptionBar, this.ActualHeight - 140);
+                ClampCaptionBarToScreen();
             }
             
             // Populate processes synchronously first so UI doesn't reset if user interacts early
@@ -225,6 +281,10 @@ public partial class MainWindow : Window
             _fadeInStoryboard = (Storyboard)this.Resources["FadeInCaption"];
             _fadeOutStoryboard = (Storyboard)this.Resources["FadeOutCaption"];
             UpdateApiKeyStatusVisual();
+            UpdateGoogleAccountUi();
+            RenderProfileCards();
+            InitializeAudioUsage();
+            _ = GoogleAuthService.Instance.RefreshSessionIfNeededAsync();
         };
         
         // Timer for auto-hiding subtitle (Disabled per user request for STT)
@@ -303,25 +363,30 @@ public partial class MainWindow : Window
     {
         try
         {
-            var settings = new LiveTranslatorOverlay.Core.AppSettings
-            {
-                HideFromCapture = ChkHideAllWindows.IsChecked == true,
-                GroqApiKey = TxtApiKey.Password,
-                DeepgramApiKey = TxtDeepgramKey.Password,
-                SourceLangIndex = CmbSourceLang.SelectedIndex,
-                TargetLangIndex = CmbTargetLang.SelectedIndex,
-                SourceLangTag = (CmbSourceLang.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto",
-                TargetLangTag = (CmbTargetLang.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto",
-                JapaneseStyleIndex = CmbJapaneseStyle.SelectedIndex,
-                EngineIndex = CmbEngine.SelectedIndex,
-                SttModeIndex = CmbSttMode.SelectedIndex,
-                FontSizeIndex = CmbFontSize.SelectedIndex,
-                UiLanguage = LocalizationManager.Instance.ConfiguredLanguage,
-                UiLanguageIndex = CmbUiLanguage.SelectedIndex,
-                AudioDeviceName = (CmbAudioDevice.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "",
-                CaptionLeft = Canvas.GetLeft(CaptionBar),
-                CaptionTop = Canvas.GetTop(CaptionBar)
-            };
+            var settings = LiveTranslatorOverlay.Core.AppSettings.Load(); // Preserve DeviceId & UpdateChannel
+            double captionLeft = Canvas.GetLeft(CaptionBar);
+            double captionTop = Canvas.GetTop(CaptionBar);
+            double panelLeft = Canvas.GetLeft(ControlPanelContainer);
+            double panelTop = Canvas.GetTop(ControlPanelContainer);
+
+            settings.HideFromCapture = ChkHideAllWindows.IsChecked == true;
+            settings.GroqApiKey = TxtApiKey.Password;
+            settings.DeepgramApiKey = TxtDeepgramKey.Password;
+            settings.SourceLangIndex = CmbSourceLang.SelectedIndex;
+            settings.TargetLangIndex = CmbTargetLang.SelectedIndex;
+            settings.SourceLangTag = (CmbSourceLang.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+            settings.TargetLangTag = (CmbTargetLang.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+            settings.JapaneseStyleIndex = CmbJapaneseStyle.SelectedIndex;
+            settings.EngineIndex = CmbEngine.SelectedIndex;
+            settings.SttModeIndex = CmbSttMode.SelectedIndex;
+            settings.FontSizeIndex = CmbFontSize.SelectedIndex;
+            settings.UiLanguage = LocalizationManager.Instance.ConfiguredLanguage;
+            settings.UiLanguageIndex = CmbUiLanguage.SelectedIndex;
+            settings.AudioDeviceName = (CmbAudioDevice.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "";
+            settings.CaptionLeft = double.IsFinite(captionLeft) ? captionLeft : -1;
+            settings.CaptionTop = double.IsFinite(captionTop) ? captionTop : -1;
+            if (double.IsFinite(panelLeft)) settings.ControlPanelLeft = panelLeft;
+            if (double.IsFinite(panelTop)) settings.ControlPanelTop = panelTop;
             settings.Save();
         }
         catch { }
@@ -329,7 +394,14 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        LocalizationManager.Instance.LanguageChanged -= _onLocaleChangedHandler;
+        ProfileManager.Instance.ActiveProfileChanged -= _onActiveProfileChangedHandler;
+        ProfileManager.Instance.ProfilesChanged -= _onProfilesChangedHandler;
+        GoogleAuthService.Instance.SessionChanged -= _onGoogleSessionChangedHandler;
+        QuotaTracker.Instance.QuotaChanged -= _onQuotaChangedHandler;
+
         StopUsageClock();
+        StopOcrUsageClock();
         _liveOcrCts?.Cancel();
         _audioCts?.Cancel();
         _audioCaptureService?.Stop();
@@ -340,6 +412,252 @@ public partial class MainWindow : Window
 
         // Opsi A: Seamlessly apply update when closing window
 
+    }
+
+    // ===================== PUBLIC PROFILE, GOOGLE AUTH & NAVIGATION =====================
+
+    private void ApplyProfile(UserProfile profile)
+    {
+        _activeProfile = profile.Clone(profile.Id, profile.Name);
+        _activeProfile.Normalize();
+        RenderProfileCards();
+        ShowAudioUsage(_usageClock.CurrentTotal);
+    }
+
+    private void UpdateGoogleAccountUi()
+    {
+        var session = GoogleAuthService.Instance.CurrentSession;
+        bool signedIn = session != null && !string.IsNullOrWhiteSpace(session.UserId);
+
+        if (signedIn && session != null)
+        {
+            var avatar = UiAssets.LoadAvatarFileFromAvatarsDir(session.CachedAvatarFile)
+                         ?? UiAssets.LoadBuiltInAvatar("avatar-balanced.png");
+            if (ImgGoogleCardAvatar != null) ImgGoogleCardAvatar.ImageSource = avatar;
+
+            if (PanelGoogleSignedOutCard != null) PanelGoogleSignedOutCard.Visibility = Visibility.Collapsed;
+            if (PanelGoogleSignedInCard != null) PanelGoogleSignedInCard.Visibility = Visibility.Visible;
+            if (TxtGoogleCardName != null) TxtGoogleCardName.Text = string.IsNullOrWhiteSpace(session.DisplayName) ? session.Email : session.DisplayName;
+            if (TxtGoogleCardEmail != null) TxtGoogleCardEmail.Text = session.Email;
+        }
+        else
+        {
+            if (PanelGoogleSignedOutCard != null) PanelGoogleSignedOutCard.Visibility = Visibility.Visible;
+            if (PanelGoogleSignedInCard != null) PanelGoogleSignedInCard.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RenderProfileCards()
+    {
+        if (HostMainPublicAvatar == null) return;
+
+        string? accountId = GoogleAuthService.Instance.CurrentSession?.UserId;
+        var profiles = ProfileManager.Instance.GetVisibleProfiles(accountId);
+        if (profiles.Count == 0)
+            profiles = ProfileManager.Instance.GetAllProfiles();
+
+        if (HostMainPublicBanner != null)
+            HostMainPublicBanner.Content = PublicAvatarRenderer.BuildProfileBanner(_activeProfile, height: 104, cornerRadius: new CornerRadius(12, 12, 0, 0));
+        HostMainPublicAvatar.Content = PublicAvatarRenderer.BuildAvatar(_activeProfile, 90);
+        if (TxtPublicProfileName != null)
+            TxtPublicProfileName.Text = _activeProfile.Name;
+        TxtProfileLanguages.Text = _activeProfile.LanguageTag;
+        TxtProfileLanguages.Visibility = string.IsNullOrEmpty(_activeProfile.LanguageTag) ? Visibility.Collapsed : Visibility.Visible;
+        TxtProfileLanguages.Foreground = new SolidColorBrush(UiAssets.ParseHexColor(_activeProfile.AccentColorHex, Colors.LightBlue));
+        TxtPublicProfileBio.Text = _activeProfile.Bio;
+        TxtPublicProfileBio.Visibility = string.IsNullOrEmpty(_activeProfile.Bio) ? Visibility.Collapsed : Visibility.Visible;
+        long seconds = Math.Max((long)_usageClock.CurrentTotal.TotalSeconds, _activeProfile.TotalAudioSeconds);
+        MainProfileLevel.Text = $"{LocalizationManager.Instance.Get("StudioLevel")} {TranslationLevels.At(seconds).Level} / {TranslationLevels.Goals.Count}";
+        var badges = _communityClient.GetCachedProfile()?.ShowMedals == false
+            ? Array.Empty<CommunityBadge>() : CommunityBadgeVisual.ForLocalProfile(_communityClient, seconds);
+        MainProfileBadges.Content = badges.Length > 0
+            ? CommunityBadgeVisual.CreateBadgeShelf(badges, iconSize: 19, activeSeconds: seconds) : null;
+        if (CmbSavedProfiles != null)
+        {
+            _isApplyingProfile = true;
+            try
+            {
+                CmbSavedProfiles.ItemsSource = profiles;
+                int idx = -1;
+                for (int i = 0; i < profiles.Count; i++)
+                {
+                    if (string.Equals(profiles[i].Id, _activeProfile.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+                CmbSavedProfiles.SelectedIndex = idx >= 0 ? idx : 0;
+            }
+            finally
+            {
+                _isApplyingProfile = false;
+            }
+        }
+
+        if (BtnDeleteProfile != null)
+            BtnDeleteProfile.Visibility = ProfileManager.Instance.GetAllProfiles().Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CmbSavedProfiles_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isApplyingProfile || !IsLoaded) return;
+        if (CmbSavedProfiles?.SelectedItem is UserProfile selected &&
+            !string.Equals(selected.Id, _activeProfile.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            string? accountId = GoogleAuthService.Instance.CurrentSession?.UserId;
+            ProfileManager.Instance.SwitchProfile(selected.Id, accountId);
+        }
+    }
+
+    private void BtnDeleteProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProfileManager.Instance.GetAllProfiles().Count <= 1) return;
+        var loc = LocalizationManager.Instance;
+        var confirm = MessageBox.Show(
+            this,
+            loc.Get("ProfileDeleteConfirm", _activeProfile.Name),
+            loc.Get("ProfileDeleteTitle"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm == MessageBoxResult.Yes)
+            ProfileManager.Instance.DeleteProfile(_activeProfile.Id);
+    }
+
+    private void OpenProfileStudio(UserProfile targetProfile, bool isNew)
+    {
+        if (_profileStudioWindow != null && _profileStudioWindow.IsLoaded)
+        {
+            _profileStudioWindow.Activate();
+            return;
+        }
+
+        _profileStudioWindow = new ProfileStudioWindow(targetProfile, isNew)
+        {
+            Owner = this
+        };
+        _profileStudioWindow.Closed += (_, _) => _profileStudioWindow = null;
+        if (_profileStudioWindow.ShowDialog() == true) RenderProfileCards();
+    }
+
+    private void BtnQuickCustomize_Click(object sender, RoutedEventArgs e) =>
+        OpenProfileStudio(_activeProfile, isNew: false);
+
+    private void BtnNewProfile_Click(object sender, RoutedEventArgs e)
+    {
+        string? accountId = GoogleAuthService.Instance.CurrentSession?.UserId;
+        var baseProfile = ProfileCatalog.CreateDefaultPublicProfile("New Look", accountId);
+        baseProfile.Id = "";
+        baseProfile.Avatar = AvatarComposition.Randomize();
+        baseProfile.AccentColorHex = baseProfile.Avatar.AccentColorHex;
+        OpenProfileStudio(baseProfile, isNew: true);
+    }
+
+    private void BtnGoogleAccount_Click(object sender, RoutedEventArgs e)
+    {
+        if (_googleAccountWindow != null && _googleAccountWindow.IsLoaded)
+        {
+            _googleAccountWindow.Activate();
+            return;
+        }
+        _googleAccountWindow = new GoogleAccountWindow { Owner = this,
+            ConnectOnOpen = !GoogleAuthService.Instance.IsSignedIn };
+        _googleAccountWindow.Closed += (_, _) => _googleAccountWindow = null;
+        _googleAccountWindow.ShowDialog();
+    }
+
+    private void NavTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (TabTranslate == null || TabProfiles == null || TabSettings == null) return;
+        UIElement? activeTab = null;
+
+        if (sender == TabBtnTranslate)
+        {
+            TabTranslate.Visibility = Visibility.Visible;
+            TabProfiles.Visibility = Visibility.Collapsed;
+            TabSettings.Visibility = Visibility.Collapsed;
+            activeTab = TabTranslate;
+        }
+        else if (sender == TabBtnProfiles)
+        {
+            TabTranslate.Visibility = Visibility.Collapsed;
+            TabProfiles.Visibility = Visibility.Visible;
+            TabSettings.Visibility = Visibility.Collapsed;
+            RenderProfileCards();
+            UpdateGoogleAccountUi();
+            activeTab = TabProfiles;
+        }
+        else if (sender == TabBtnSettings)
+        {
+            TabTranslate.Visibility = Visibility.Collapsed;
+            TabProfiles.Visibility = Visibility.Collapsed;
+            TabSettings.Visibility = Visibility.Visible;
+            activeTab = TabSettings;
+        }
+
+        if (activeTab != null)
+        {
+            var fade = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(140))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            activeTab.BeginAnimation(OpacityProperty, fade);
+            SettingsScrollViewer?.ScrollToTop();
+        }
+    }
+
+    private void BtnSwapLang_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isAudioMode)
+        {
+            TxtAudioStatus.Text = LocalizationManager.Instance.Get("RestartLanguage");
+            return;
+        }
+        string srcTag = (CmbSourceLang.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+        string tgtTag = (CmbTargetLang.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+        if (string.Equals(srcTag, tgtTag, StringComparison.OrdinalIgnoreCase)) return;
+
+        SelectLanguageByTag(CmbSourceLang, tgtTag, 0);
+        SelectLanguageByTag(CmbTargetLang, srcTag, 0);
+        UpdateProviderUi();
+        SaveCurrentSettings();
+    }
+
+    private void UpdateControlPanelBounds()
+    {
+        if (ControlPanelContainer == null || ControlPanel == null || ActualWidth <= 0 || ActualHeight <= 0) return;
+
+        double left = Canvas.GetLeft(ControlPanelContainer);
+        double top = Canvas.GetTop(ControlPanelContainer);
+        if (!double.IsFinite(left)) left = 20;
+        if (!double.IsFinite(top)) top = 20;
+
+        double maxLeft = Math.Max(12, ActualWidth - 366);
+        double maxTop = Math.Max(12, ActualHeight - 120);
+        left = Math.Clamp(left, 12, maxLeft);
+        top = Math.Clamp(top, 12, maxTop);
+
+        Canvas.SetLeft(ControlPanelContainer, left);
+        Canvas.SetTop(ControlPanelContainer, top);
+        ControlPanel.MaxHeight = Math.Max(300, ActualHeight - top - 64);
+    }
+
+    private void ClampCaptionBarToScreen()
+    {
+        if (CaptionBar == null || ActualWidth <= 0 || ActualHeight <= 0) return;
+        double left = Canvas.GetLeft(CaptionBar);
+        double top = Canvas.GetTop(CaptionBar);
+        if (!double.IsFinite(left)) left = Math.Max(20, (ActualWidth - 400) / 2);
+        if (!double.IsFinite(top)) top = Math.Max(20, ActualHeight - 140);
+
+        double maxAllowedLeft = Math.Max(20, ActualWidth - 400 - 20);
+        left = Math.Clamp(left, 20, maxAllowedLeft);
+        double barHeight = CaptionBar.ActualHeight > 0 ? CaptionBar.ActualHeight : 88;
+        top = Math.Clamp(top, 20, Math.Max(20, ActualHeight - barHeight - 20));
+
+        Canvas.SetLeft(CaptionBar, left);
+        Canvas.SetTop(CaptionBar, top);
+        CaptionBar.MaxWidth = Math.Max(400, Math.Min(DefaultCaptionMaxWidth, ActualWidth - left - 20));
     }
 
     private async Task RefreshGroqModelsAsync()
@@ -569,6 +887,7 @@ public partial class MainWindow : Window
 
     private void CmbLanguage_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!IsInitialized) return;
         if (sender is ComboBox cmb && cmb.SelectedItem is ComboBoxItem item)
         {
             _isUpdatingLanguageText = true;
@@ -857,6 +1176,7 @@ public partial class MainWindow : Window
     
     private void CmbEngine_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!IsInitialized) return;
         UpdateEngine();
         UpdateApiKeyStatusVisual();
         UpdateProviderUi();
@@ -1108,11 +1428,19 @@ public partial class MainWindow : Window
 
     private bool UsesGroq() => GetTranslationMode() == "groq" || GetSttMode() == "groq";
 
-    private void CmbSttMode_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateProviderUi();
+    private void GroqCorrection_Click(object sender, RoutedEventArgs e) => UpdateProviderUi();
+
+    private void CmbSttMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        UpdateProviderUi();
+    }
 
     private void UpdateProviderUi()
     {
-        if (QuotaPanel == null) return; // Selection events can fire during XAML initialization.
+        if (!IsInitialized || QuotaPanel == null || GroqModelSettings == null || GroqKeySettings == null ||
+            DeepgramKeySettings == null || ChkGroqCorrection == null || TxtSpeechSelection == null || TxtQuotaInfo == null)
+            return; // Selection events can fire during XAML initialization.
         string speech = GetSttMode();
         bool groqTranslation = GetTranslationMode() == "groq";
         GroqKeySettings.Visibility = UsesGroq() ? Visibility.Visible : Visibility.Collapsed;
@@ -1223,6 +1551,12 @@ public partial class MainWindow : Window
         
         SelectionRect.Visibility = Visibility.Collapsed;
         TranslatedTextContainer.Visibility = Visibility.Collapsed;
+        if (OcrDrawingHintPill != null)
+        {
+            Canvas.SetLeft(OcrDrawingHintPill, Math.Max(20, (ActualWidth - 360) / 2));
+            Canvas.SetTop(OcrDrawingHintPill, 28);
+            OcrDrawingHintPill.Visibility = Visibility.Visible;
+        }
         BtnStartLive.IsEnabled = false;
     }
 
@@ -1270,6 +1604,7 @@ public partial class MainWindow : Window
         // Kembalikan layar agar bisa diklik tembus
         this.Background = null;
         OverlayCanvas.Background = null;
+        if (OcrDrawingHintPill != null) OcrDrawingHintPill.Visibility = Visibility.Collapsed;
 
         _selectedOcrRegion = new Rect(
             Canvas.GetLeft(SelectionRect),
@@ -1320,9 +1655,11 @@ public partial class MainWindow : Window
         _isLiveMode = false;
         _isDrawing = false;
         _isDrawingMode = false;
+        StopOcrUsageClock();
         if (OverlayCanvas.IsMouseCaptured) OverlayCanvas.ReleaseMouseCapture();
         Background = null;
         OverlayCanvas.Background = null;
+        if (OcrDrawingHintPill != null) OcrDrawingHintPill.Visibility = Visibility.Collapsed;
         SelectionRect.Visibility = Visibility.Collapsed;
         TranslatedTextContainer.Visibility = Visibility.Collapsed;
         BtnStartLive.Content = LocalizationManager.Instance.Get("BtnStartOcr");
@@ -1347,6 +1684,7 @@ public partial class MainWindow : Window
         _liveOcrCts = session;
         _lastOcrText = string.Empty;
         _isLiveMode = true;
+        StartOcrUsageClock();
         SelectionRect.Stroke = Brushes.LimeGreen;
         SelectionRect.Fill = null;
         SelectionRect.Visibility = Visibility.Visible;
@@ -1453,6 +1791,10 @@ public partial class MainWindow : Window
                                 finalTranslation = $"[Failed to translate] {text}";
                                 Dispatcher.Invoke(() => TranslatedTextBlock.Text = finalTranslation);
                             }
+                            else
+                            {
+                                NotifyTranslationActivity(cleanText, finalTranslation);
+                            }
 
                             Dispatcher.Invoke(() =>
                             {
@@ -1484,11 +1826,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BtnLicense_Click(object sender, RoutedEventArgs e) => new CommunityWindow(this, _usageClock.Checkpoint(), showSupport: true).ShowDialog();
+    private void BtnLicense_Click(object sender, RoutedEventArgs e) => new CommunityWindow(this, _usageClock.CurrentTotal, showSupport: true).ShowDialog();
 
-    private void BtnCommunity_Click(object sender, RoutedEventArgs e) => new CommunityWindow(this, _usageClock.Checkpoint(), showSupport: false).ShowDialog();
-
-    private void BtnOwnerGrants_Click(object sender, RoutedEventArgs e) => new OwnerGrantsWindow(this).ShowDialog();
+    private void BtnCommunity_Click(object sender, RoutedEventArgs e) => new CommunityWindow(this, _usageClock.CurrentTotal, showSupport: false).ShowDialog();
 
     private string GetSttMode()
     {
@@ -1650,6 +1990,7 @@ public partial class MainWindow : Window
                     }
                 }
 
+                NotifyTranslationActivity(args.Text, finalTranslation);
                 Dispatcher.Invoke(() =>
                 {
                     if (!IsCurrent()) return;
@@ -1866,6 +2207,7 @@ public partial class MainWindow : Window
 
                                 if (sessionToken.IsCancellationRequested) break;
 
+                                NotifyTranslationActivity(item.Text, finalTranslation);
                                 Dispatcher.Invoke(() =>
                                 {
                                     if (!_isAudioMode || sessionToken.IsCancellationRequested) return;
@@ -2035,6 +2377,7 @@ public partial class MainWindow : Window
                     }
                 }
 
+                NotifyTranslationActivity(transcribed, finalTranslation);
                 Dispatcher.Invoke(() =>
                 {
                     if (!_isAudioMode || sessionToken.IsCancellationRequested) return;
@@ -2146,6 +2489,7 @@ public partial class MainWindow : Window
 
     private void CmbUiLanguage_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!IsInitialized) return;
         if (CmbUiLanguage?.SelectedItem is ComboBoxItem item)
         {
             string tag = item.Tag?.ToString() ?? "en";
@@ -2162,12 +2506,32 @@ public partial class MainWindow : Window
     {
         var loc = LocalizationManager.Instance;
 
-        // Top Header
+        // Top Header & Navigation Tabs
         if (BtnTogglePanel != null)
         {
             BtnTogglePanel.Content = ControlPanel.Visibility == Visibility.Visible ? loc.Get("BtnHideSettings") : loc.Get("BtnShowSettings");
         }
         if (TxtAppTitle != null) TxtAppTitle.Text = loc.Get("AppTitle");
+        if (DragThumb != null) DragThumb.ToolTip = loc.Get("DragTooltip");
+        if (TabBtnTranslate != null) TabBtnTranslate.Content = loc.Get("TabTranslate");
+        if (TabBtnProfiles != null) TabBtnProfiles.Content = loc.Get("PublicProfileTab");
+        if (TabBtnSettings != null) TabBtnSettings.Content = loc.Get("TabSettings");
+        if (TxtOcrDrawingHint != null) TxtOcrDrawingHint.Text = loc.Get("OcrDrawingHint");
+        if (BtnSwapLang != null) BtnSwapLang.ToolTip = loc.Get("SwapLanguagesTooltip");
+
+        // Profile, Google Account & Community Rankings cards
+        if (LblGoogleSyncTitle != null) LblGoogleSyncTitle.Text = loc.Get("GoogleAccountTitle");
+        if (TxtGoogleSyncDesc != null) TxtGoogleSyncDesc.Text = loc.Get("GoogleSyncCardDesc");
+        if (TxtBtnProfilesGoogleSignIn != null) TxtBtnProfilesGoogleSignIn.Text = loc.Get("GoogleContinueBtn");
+        if (BtnManageGoogle != null) BtnManageGoogle.Content = loc.Get("GoogleManageBtn");
+        if (LblSavedProfiles != null) LblSavedProfiles.Text = loc.Get("PublicProfileTitleShort");
+        if (TxtBtnCustomizeProfile != null) TxtBtnCustomizeProfile.Text = loc.Get("PublicProfileEditBtn");
+        if (LblCommunityCardTitle != null) LblCommunityCardTitle.Text = loc.Get("RankingCardTitle");
+        if (TxtBtnCommunity != null) TxtBtnCommunity.Text = loc.Get("RankingOpenBtn");
+        if (BtnPrivacy != null) BtnPrivacy.Content = loc.Get("BtnPrivacyTerms");
+        if (BtnLicense != null) BtnLicense.Content = loc.Get("BtnLicenseSupport");
+        if (BtnDeveloperWindow != null) BtnDeveloperWindow.ToolTip = loc.Get("BtnDeveloperTools");
+        ShowAudioUsage(_usageClock.CurrentTotal);
 
         // Window Visibility Toggle
         if (TxtToggleHideDesc != null) TxtToggleHideDesc.Text = loc.Get("TxtToggleHideDesc");
@@ -2288,6 +2652,8 @@ public partial class MainWindow : Window
 
         if (ItemEngineGoogle != null) ItemEngineGoogle.Content = loc.Get("EngineGoogle");
         if (ItemEngineGroq != null) ItemEngineGroq.Content = loc.Get("EngineGroq");
+        if (ItemLocalTranslation != null) ItemLocalTranslation.Content = loc.Get("EngineLocal");
+        if (TxtOcrPackHint != null) TxtOcrPackHint.Text = loc.Get("OcrPackHint");
 
         if (ItemSttDeepgram != null) ItemSttDeepgram.Content = loc.Get("SttDeepgram");
         if (ItemSttGroq != null) ItemSttGroq.Content = loc.Get("SttGroq");
@@ -2312,6 +2678,8 @@ public partial class MainWindow : Window
         }
 
         UpdateApiKeyStatusVisual();
+        UpdateGoogleAccountUi();
+        RenderProfileCards();
     }
 
     private void ControlPanel_DragDelta(object sender, DragDeltaEventArgs e)
@@ -2320,11 +2688,12 @@ public partial class MainWindow : Window
         double currentTop = Canvas.GetTop(ControlPanelContainer);
         
         // Ensure values aren't NaN
-        if (double.IsNaN(currentLeft)) currentLeft = 20;
-        if (double.IsNaN(currentTop)) currentTop = 20;
+        if (!double.IsFinite(currentLeft)) currentLeft = 20;
+        if (!double.IsFinite(currentTop)) currentTop = 20;
 
         Canvas.SetLeft(ControlPanelContainer, currentLeft + e.HorizontalChange);
         Canvas.SetTop(ControlPanelContainer, currentTop + e.VerticalChange);
+        UpdateControlPanelBounds();
     }
 
     private void BtnOpenHistory_Click(object sender, RoutedEventArgs e)
@@ -2369,6 +2738,8 @@ public partial class MainWindow : Window
     private async void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         _liveOcrCts?.Cancel();
+        StopUsageClock();
+        StopOcrUsageClock();
         _audioCts?.Cancel();
         _audioCaptureService?.Stop();
         _audioCaptureService?.Dispose();
@@ -2386,15 +2757,11 @@ public partial class MainWindow : Window
         }
         (_translationProvider as IDisposable)?.Dispose();
 
-        if (_historyWindow != null)
-        {
-            _historyWindow.Close();
-        }
-
-        if (_feedbackWindow != null)
-        {
-            _feedbackWindow.Close();
-        }
+        _historyWindow?.Close();
+        _feedbackWindow?.Close();
+        _profileStudioWindow?.Close();
+        _googleAccountWindow?.Close();
+        _developerWindow?.Close();
 
         SaveCurrentSettings();
 

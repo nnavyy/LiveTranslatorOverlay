@@ -25,6 +25,8 @@ namespace LiveTranslatorOverlay.Core
         public string AudioDeviceName { get; set; } = "";
         public double CaptionLeft { get; set; } = -1;
         public double CaptionTop { get; set; } = -1;
+        public double ControlPanelLeft { get; set; } = -1;
+        public double ControlPanelTop { get; set; } = -1;
         public int FontSizeIndex { get; set; } = 1; // Default to Medium
         public string UiLanguage { get; set; } = "en"; // "en", "id", "auto"
         public int UiLanguageIndex { get; set; } = 0; // 0=en, 1=id, 2=auto

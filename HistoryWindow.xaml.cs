@@ -2,8 +2,11 @@ using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using LiveTranslatorOverlay.Core;
 using LiveTranslatorOverlay.Core.Localization;
+using LiveTranslatorOverlay.Core.Profiles;
 
 namespace LiveTranslatorOverlay
 {
@@ -12,13 +15,25 @@ namespace LiveTranslatorOverlay
         private System.Threading.CancellationTokenSource? _summaryCts;
         private bool _following = true;
         private long _lastVersion;
+
         public HistoryWindow()
         {
             InitializeComponent();
-            if (LiveTranslatorOverlay.Core.AppBranding.LoadWindowIcon() is { } icon) Icon = icon;
+            Icon = UiAssets.AppIcon;
+            UiAssets.ApplyAccentColor(Resources, ProfileManager.Instance.GetActiveProfile().AccentColorHex);
+
+            PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    Close();
+                    e.Handled = true;
+                }
+            };
+
             ApplyLocalization();
             TxtHistory.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnHistoryScrollChanged));
-            EventHandler onLanguageChanged = (s, e) => Dispatcher.Invoke(ApplyLocalization);
+            EventHandler onLanguageChanged = (_, _) => Dispatcher.Invoke(ApplyLocalization);
             LocalizationManager.Instance.LanguageChanged += onLanguageChanged;
             Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= onLanguageChanged;
             Closing += (_, _) => _summaryCts?.Cancel();
@@ -31,20 +46,25 @@ namespace LiveTranslatorOverlay
                 TxtHistory.Text = initialHistory;
             }
             _lastVersion = version;
-            // _following stays true: the first layout pass scrolls to the newest entry once.
         }
 
         public void ApplyLocalization()
         {
             var loc = LocalizationManager.Instance;
             this.Title = loc.Get("HistoryTitle");
-            if (BtnSummarize != null) BtnSummarize.Content = loc.Get("BtnSummarize");
+            if (TxtHistoryHeader != null) TxtHistoryHeader.Text = loc.Get("HistoryTitle");
+            if (TxtBtnSummarize != null) TxtBtnSummarize.Text = loc.Get("BtnSummarize");
+            if (TxtBtnCopy != null) TxtBtnCopy.Text = loc.Get("BtnCopy");
             if (BtnClear != null) BtnClear.Content = loc.Get("BtnClear");
             if (BtnSave != null) BtnSave.Content = loc.Get("BtnSave");
         }
 
-        // Appends one entry in place (never replaces the text, so selection/caret/scroll survive).
-        // version de-duplicates entries already included in the initial snapshot.
+        public void SetHistory(string text)
+        {
+            TxtHistory.Text = text;
+            TxtHistory.ScrollToEnd();
+        }
+
         public void AppendEntry(string entry, long version)
         {
             if (!Dispatcher.CheckAccess())
@@ -54,20 +74,26 @@ namespace LiveTranslatorOverlay
             }
             if (version <= _lastVersion || string.IsNullOrEmpty(entry)) return;
             _lastVersion = version;
-            // The ScrollChanged handler keeps the view on the tail only while _following is true.
             TxtHistory.AppendText(entry);
+        }
+
+        public void AppendText(string sourceText, string translatedText)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                string entry = $"[{DateTime.Now:HH:mm:ss}]\r\nOriginal: {sourceText}\r\nTranslated: {translatedText}\r\n----------------------------------------\r\n\r\n";
+                TxtHistory.AppendText(entry);
+            });
         }
 
         private void OnHistoryScrollChanged(object sender, ScrollChangedEventArgs e)
         {
             if (e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0)
             {
-                // Offset changed by the user (wheel, bar, keyboard): remember whether they are at the bottom.
                 SetFollowing(HistoryScrollPolicy.ShouldFollowTail(e.VerticalOffset, e.ViewportHeight, e.ExtentHeight));
             }
             else if (_following)
             {
-                // Content grew or the window was resized while the reader was at the tail.
                 TxtHistory.ScrollToEnd();
             }
         }
@@ -75,13 +101,24 @@ namespace LiveTranslatorOverlay
         private void SetFollowing(bool following)
         {
             _following = following;
-            BtnJumpLatest.Visibility = following ? Visibility.Collapsed : Visibility.Visible;
+            if (BtnJumpLatest != null)
+                BtnJumpLatest.Visibility = following ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void BtnJumpLatest_Click(object sender, RoutedEventArgs e)
         {
             SetFollowing(true);
             TxtHistory.ScrollToEnd();
+        }
+
+        private void BtnCopyAll_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(TxtHistory.Text)) return;
+            try
+            {
+                Clipboard.SetText(TxtHistory.Text);
+            }
+            catch { }
         }
 
         private void BtnClear_Click(object sender, RoutedEventArgs e)
@@ -110,7 +147,7 @@ namespace LiveTranslatorOverlay
             try
             {
                 string apiKey = "";
-                if (Application.Current.MainWindow is MainWindow mainWin)
+                if (Application.Current?.MainWindow is MainWindow mainWin)
                 {
                     apiKey = mainWin.GetGroqTranslationKey();
                 }
@@ -125,21 +162,28 @@ namespace LiveTranslatorOverlay
                 if (conversation.Length > 15000)
                     conversation = conversation.Substring(conversation.Length - 15000);
 
-                loadingWindow = new Window()
+                loadingWindow = new Window
                 {
                     Title = loc.Get("WindowSummarizingTitle"),
-                    Width = 300,
-                    Height = 100,
+                    Icon = UiAssets.AppIcon,
+                    Width = 320,
+                    Height = 120,
+                    Background = new SolidColorBrush(Color.FromRgb(0x14, 0x15, 0x1B)),
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF8)),
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
                     Owner = this,
-                    Content = new System.Windows.Controls.TextBlock() 
-                    { 
-                        Text = loc.Get("TxtSummarizing"), 
-                        TextAlignment = TextAlignment.Center, 
-                        VerticalAlignment = VerticalAlignment.Center 
+                    ResizeMode = ResizeMode.NoResize,
+                    Content = new TextBlock
+                    {
+                        Text = loc.Get("TxtSummarizing"),
+                        TextAlignment = TextAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xE5, 0xEA)),
+                        Margin = new Thickness(16),
+                        TextWrapping = TextWrapping.Wrap
                     }
                 };
-                loadingWindow.SourceInitialized += (_, _) => Core.CaptureExclusion.ExcludeFromCapture(loadingWindow);
+                loadingWindow.SourceInitialized += (_, _) => CaptureExclusion.ExcludeFromCapture(loadingWindow);
                 loadingWindow.Show();
 
                 using var client = new System.Net.Http.HttpClient();
@@ -149,12 +193,12 @@ namespace LiveTranslatorOverlay
 
                 string systemPrompt = loc.Get("AiSummaryPrompt");
 
-                var tempProvider = new LiveTranslatorOverlay.Core.Translation.GroqTranslateProvider(apiKey);
+                var tempProvider = new Core.Translation.GroqTranslateProvider(apiKey);
                 string bestModel = await tempProvider.GetBestAvailableModelAsync().WaitAsync(summaryCts.Token);
 
                 var payload = new
                 {
-                    model = bestModel, 
+                    model = bestModel,
                     messages = new[]
                     {
                         new { role = "system", content = systemPrompt },
@@ -177,35 +221,43 @@ namespace LiveTranslatorOverlay
                     if (choices.GetArrayLength() > 0)
                     {
                         var content = choices[0].GetProperty("message").GetProperty("content").GetString() ?? "";
-                        
+
                         if (content.Contains("<think>"))
                         {
                             int endIdx = content.IndexOf("</think>");
                             if (endIdx != -1) content = content.Substring(endIdx + 8).Trim();
                         }
-                        
+
                         var summaryWindow = new Window
                         {
                             Title = loc.Get("WindowSummaryTitle"),
+                            Icon = UiAssets.AppIcon,
                             Width = 700,
                             Height = 600,
+                            Background = new SolidColorBrush(Color.FromRgb(0x11, 0x12, 0x16)),
+                            Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF8)),
                             WindowStartupLocation = WindowStartupLocation.CenterOwner,
                             Owner = this
                         };
-                        
-                        var txtOut = new System.Windows.Controls.TextBox
+
+                        var txtOut = new TextBox
                         {
                             Text = content,
                             TextWrapping = TextWrapping.Wrap,
                             AcceptsReturn = true,
-                            Margin = new Thickness(10),
-                            FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
+                            Margin = new Thickness(16),
+                            Padding = new Thickness(14),
+                            Background = new SolidColorBrush(Color.FromRgb(0x18, 0x19, 0x20)),
+                            Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF8)),
+                            BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)),
+                            BorderThickness = new Thickness(1),
+                            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
                             FontSize = 14,
                             IsReadOnly = true,
-                            VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto
+                            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
                         };
-                        
-                        summaryWindow.SourceInitialized += (_, _) => Core.CaptureExclusion.ExcludeFromCapture(summaryWindow);
+
+                        summaryWindow.SourceInitialized += (_, _) => CaptureExclusion.ExcludeFromCapture(summaryWindow);
                         summaryWindow.Content = txtOut;
                         summaryWindow.Show();
                     }
@@ -236,11 +288,13 @@ namespace LiveTranslatorOverlay
                 var picker = new Microsoft.Win32.SaveFileDialog
                 {
                     FileName = $"LiveTranslator_History_{DateTime.Now:yyyyMMdd_HHmmss}.txt",
-                    Filter = "Text files (*.txt)|*.txt", DefaultExt = ".txt", OverwritePrompt = true
+                    Filter = "Text files (*.txt)|*.txt",
+                    DefaultExt = ".txt",
+                    OverwritePrompt = true
                 };
                 if (picker.ShowDialog(this) != true) return;
                 string fullPath = picker.FileName;
-                
+
                 File.WriteAllText(fullPath, TxtHistory.Text);
                 MessageBox.Show(loc.Get("MsgSavedSuccess", fullPath), loc.Get("TitleSuccess"), MessageBoxButton.OK, MessageBoxImage.Information);
             }

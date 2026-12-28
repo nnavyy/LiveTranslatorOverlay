@@ -4,6 +4,7 @@ $projectRoot = Split-Path $PSScriptRoot -Parent
 $output = [IO.Path]::GetFullPath((Join-Path $projectRoot $OutputDirectory))
 dotnet publish (Join-Path $projectRoot 'LiveTranslatorOverlay.csproj') -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $output
 if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+& (Join-Path $PSScriptRoot 'package-google-id.ps1') -Directory $output
 # Ship the redistributable CRT beside the executable so no separate installer is needed.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $crt = $null

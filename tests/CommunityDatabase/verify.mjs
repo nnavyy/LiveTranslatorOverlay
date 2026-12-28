@@ -28,6 +28,7 @@ try {
   await db.exec(await readFile(new URL('../../supabase/migrations/20261123180000_guest_donations_hwid_and_antiabuse.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../../supabase/migrations/20261123210000_owner_grants_and_private_beta.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../../supabase/migrations/20261123220000_enable_authenticated_rankings.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../supabase/migrations/20261202180000_donor_and_veteran_badges.sql', import.meta.url), 'utf8'));
   const board = async (kind, search = '', offset = 0) =>
     (await db.query('select public.lt_community_board($1, $2, $3) as board', [kind, search, offset])).rows[0].board;
 
@@ -82,15 +83,15 @@ try {
 
   await db.exec('set role anon');
   assert.deepEqual((await board('all')).entries, [
-    { rank: 1, nickname: 'Alice', score: 21, medals: ['Insider'], supportCents: 10000 },
-    { rank: 2, nickname: 'Bob', score: 11, medals: [], supportCents: 10000 }
+    { rank: 1, nickname: 'Alice', score: 21, medals: ['Insider', 'Top Translator'], supportCents: 10000 },
+    { rank: 2, nickname: 'Bob', score: 11, medals: ['Donor'], supportCents: 10000 }
   ]);
   assert.deepEqual((await board('month')).entries.map(row => [row.rank, row.nickname, row.score]), [[1, 'Alice', 11], [1, 'Bob', 11]]);
   assert.deepEqual((await board('all', 'BO')).entries.map(row => [row.rank, row.nickname]), [[2, 'Bob']]);
   assert.deepEqual((await board('all', '', 1)).entries.map(row => row.nickname), ['Bob']);
   assert.deepEqual((await board('supporters')).entries, [
-    { rank: 1, nickname: 'Alice', score: 10000, medals: ['Insider'], supportCents: 10000 },
-    { rank: 1, nickname: 'Bob', score: 10000, medals: [], supportCents: 10000 }
+    { rank: 1, nickname: 'Alice', score: 10000, medals: ['Insider', 'Top Translator'], supportCents: 10000 },
+    { rank: 1, nickname: 'Bob', score: 10000, medals: ['Donor'], supportCents: 10000 }
   ]);
   await assert.rejects(db.query('select * from community_private.verified_support'), { code: '42501' });
   const requestPurchase = async (offer) => (await db.query('select public.lt_request_manual_purchase($1) as id', [offer])).rows[0].id;
@@ -118,7 +119,7 @@ try {
   await save('Alice', true, false, true);
   await db.exec('set role anon');
   assert.deepEqual((await board('all', 'alice')).entries[0],
-    { rank: 1, nickname: 'Alice', score: 21, medals: ['Insider'], supportCents: null });
+    { rank: 1, nickname: 'Alice', score: 21, medals: ['Insider', 'Top Translator'], supportCents: null });
   assert.equal((await board('supporters', 'alice')).entries.length, 0);
   await db.exec('reset role');
   assert.equal((await db.query('select count(*)::integer as count from community_private.manual_purchase_requests')).rows[0].count, 3);
@@ -177,7 +178,7 @@ try {
   ]);
   const guestBoard = (await board('supporters', 'user#')).entries;
   assert.equal(guestBoard.length, 1);
-  assert.deepEqual(guestBoard[0], { rank: 2, nickname: expectedTag, score: 5000, medals: [], supportCents: 5000 });
+  assert.deepEqual(guestBoard[0], { rank: 2, nickname: expectedTag, score: 5000, medals: ['Donor'], supportCents: 5000 });
   await db.exec('reset role');
 
   // Verify HWID Sybil protection blocks overlapping usage segments across distinct accounts

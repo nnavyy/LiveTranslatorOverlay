@@ -45,6 +45,12 @@ if (args.Length >= 2 && args[0] == "--continuous-benchmark")
     return;
 }
 
+if (args is ["--community-ui", var screenshots])
+{
+    CommunityUiChecks.Run(screenshots);
+    return;
+}
+
 if (args.Contains("--ui"))
 {
     Exception? error = null;
@@ -55,6 +61,12 @@ if (args.Contains("--ui"))
             string root = Path.Combine(Path.GetTempPath(), "LiveTranslatorUiChecks-" + Guid.NewGuid().ToString("N"));
             AppContext.SetData("LiveTranslatorOverlay.DataDirectory", root);
             var app = new System.Windows.Application();
+            if (args is ["--ui", "--studio", var output])
+            {
+                DevProfileChecks.Run(Check, output);
+                app.Shutdown();
+                return;
+            }
             var window = new LiveTranslatorOverlay.MainWindow();
             var speech = (System.Windows.Controls.ComboBox)window.FindName("CmbSttMode");
             var translation = (System.Windows.Controls.ComboBox)window.FindName("CmbEngine");
@@ -103,7 +115,7 @@ if (args.Contains("--ui"))
     });
     thread.SetApartmentState(ApartmentState.STA);
     thread.Start(); thread.Join();
-    if (error != null) throw error;
+    if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     return;
 }
 

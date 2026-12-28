@@ -30,6 +30,12 @@ device_hwid_salt.txt
 last_seen_release.txt
 terms-accepted.txt
 audio_usage.json
+profiles.json
+google-oauth.json
+google-client-id.txt
+client_secret_*.json
+avatars/
+google-account.json
 .env
 .env.*
 !.env.example

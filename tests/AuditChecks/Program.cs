@@ -8,6 +8,10 @@ using LiveTranslatorOverlay.Core;
 using LiveTranslatorOverlay.Core.Localization;
 using LiveTranslatorOverlay.Core.Translation;
 using LiveTranslatorOverlay.Core.Feedback;
+using LiveTranslatorOverlay.Core.Auth;
+using LiveTranslatorOverlay.Core.Profiles;
+using LiveTranslatorOverlay.Core.Security;
+using System.Text;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -378,6 +382,297 @@ finally
     if (Directory.Exists(acctRoot)) Directory.Delete(acctRoot, recursive: true);
 }
 
+// Profile management, legacy migration, and Google Auth PKCE checks (isolated temp directory).
+string profileRoot = Path.Combine(Path.GetTempPath(), "TranslatorProfileAudit-" + Guid.NewGuid().ToString("N"));
+try
+{
+    Directory.CreateDirectory(profileRoot);
+    AppContext.SetData("LiveTranslatorOverlay.DataDirectory", profileRoot);
+    new AppSettings
+    {
+        DeviceId = "ID-KEEP-ME01",
+        SourceLangTag = "ja",
+        TargetLangTag = "en",
+        FontSizeIndex = 2,
+        HideFromCapture = true
+    }.Save();
+
+    var pm = ProfileManager.Instance;
+    typeof(ProfileManager).GetMethod("ResetCacheForTests", Fields)!.Invoke(pm, null);
+    var starter = pm.GetAllProfiles();
+    var initial = pm.GetActiveProfile();
+    var settingsBeforeProfile = AppSettings.Load();
+    Check("Public profile store seeds default modular profile without mutating AppSettings or DeviceId",
+        starter.Count == 1 && initial.Id == "default" && initial.AvatarKind == "illustrated"
+        && typeof(UserProfile).GetProperty("CaptionOpacity") == null
+        && settingsBeforeProfile.SourceLangTag == "ja" && settingsBeforeProfile.TargetLangTag == "en"
+        && settingsBeforeProfile.DeviceId == "ID-KEEP-ME01",
+        $"count={starter.Count}; active={initial.Id}; kind={initial.AvatarKind}; device={settingsBeforeProfile.DeviceId}");
+
+    var customComp = AvatarComposition.Randomize(new Random(42));
+    string spec = customComp.ToCompactSpec();
+    bool specParsed = AvatarComposition.TryParseSpec(spec, out var parsedComp);
+    bool legacySpecParsed = AvatarComposition.TryParseSpec("grid|#1E293B|ring|#0A84FF|cat|#F4F4F8|hoodie|#2563EB|shades|headphones|spark", out var legacyComp);
+    var custom = pm.CreateFromTemplate("default", "Valorant Night", ownerAccountId: "google-sub-1", activate: true);
+    custom.Bio = "JP / EN stream translator";
+    custom.LanguageTag = "JP / EN";
+    custom.Avatar = parsedComp;
+    custom.AccentColorHex = "not-a-color"; // Invalid -> fallback
+    var savedCustom = pm.SaveProfile(custom, activate: true);
+    var settingsAfterSwitch = AppSettings.Load();
+    Check("Modular avatar builder normalizes parts, round-trips spec, and stays decoupled from AppSettings",
+        specParsed && parsedComp.CharacterId == customComp.CharacterId
+        && legacySpecParsed && legacyComp.CharacterId == "cat" && legacyComp.BannerStyle == "cybergrid"
+        && pm.GetActiveProfile().Id == savedCustom.Id
+        && savedCustom.Name == "Valorant Night"
+        && savedCustom.Bio == "JP / EN stream translator"
+        && savedCustom.AccentColorHex == savedCustom.Avatar.AccentColorHex
+        && settingsAfterSwitch.SourceLangTag == "ja"
+        && settingsAfterSwitch.EngineIndex == settingsBeforeProfile.EngineIndex
+        && settingsAfterSwitch.SttModeIndex == settingsBeforeProfile.SttModeIndex
+        && settingsAfterSwitch.FontSizeIndex == 2
+        && settingsAfterSwitch.HideFromCapture
+        && settingsAfterSwitch.DeviceId == "ID-KEEP-ME01",
+        $"id={savedCustom.Id}; char={savedCustom.Avatar.CharacterId}; decoupledDevice={settingsAfterSwitch.DeviceId}");
+
+    string exportedJson = pm.ExportProfileJson(savedCustom.Id);
+    var imported = pm.ImportProfileJson(exportedJson, ownerAccountId: "", activate: false);
+    Check("Profile JSON export strips account ID and re-imports cleanly",
+        !exportedJson.Contains("google-sub-1") && imported.Id != savedCustom.Id && imported.Name == "Valorant Night",
+        $"importedId={imported.Id}");
+
+    // Deleting down to last profile must be blocked
+    foreach (var p in pm.GetAllProfiles().Skip(1).ToList())
+        pm.DeleteProfile(p.Id);
+    bool lastDeleted = pm.DeleteProfile(pm.GetAllProfiles()[0].Id);
+    Check("Profile manager prevents deleting the final remaining profile",
+        !lastDeleted && pm.GetAllProfiles().Count == 1,
+        $"remaining={pm.GetAllProfiles().Count}");
+
+    // Google OAuth PKCE S256 & client_secret_*.json parsing + DPAPI protection
+    const string rfcVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    string rfcChallenge = GoogleAuthService.ComputeCodeChallenge(rfcVerifier);
+    Check("PKCE S256 challenge matches RFC 7636 test vector",
+        rfcChallenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        rfcChallenge);
+
+    string googleConsoleJson = "{\"installed\":{\"client_id\":\"123-abc.apps.googleusercontent.com\",\"client_secret\":\"sec-xyz\"}}";
+    var parsedCfg = GoogleOAuthConfig.ParseJson(googleConsoleJson);
+    GoogleOAuthConfig.SaveUserConfig(parsedCfg.ClientId, parsedCfg.ClientSecret);
+    string rawCfgText = File.ReadAllText(GoogleOAuthConfig.GetUserConfigPath());
+    var loadedCfg = GoogleOAuthConfig.Load();
+    Check("Google Desktop OAuth config parses console JSON and protects secret with DPAPI",
+        loadedCfg.ClientId == "123-abc.apps.googleusercontent.com" && loadedCfg.ClientSecret == "sec-xyz" && !rawCfgText.Contains("sec-xyz"),
+        $"clientId={loadedCfg.ClientId}; plaintextSecretAbsent={!rawCfgText.Contains("sec-xyz")}");
+
+    var oauthHandler = new OAuthMockHandler();
+    var authSvc = new GoogleAuthService(new HttpClient(oauthHandler))
+    {
+        TokenEndpoint = "https://oauth.local/token",
+        UserInfoEndpoint = "https://oauth.local/userinfo",
+        RevokeEndpoint = "https://oauth.local/revoke"
+    };
+    string authUri = authSvc.BuildAuthorizationUri(loadedCfg.ClientId, "http://127.0.0.1:5000/callback/", rfcChallenge, "state-xyz");
+    var mismatchEx = false;
+    try
+    {
+        var badQuery = System.Web.HttpUtility.ParseQueryString("code=abc&state=wrong");
+        GoogleAuthService.ValidateCallback(badQuery, "state-xyz");
+    }
+    catch (InvalidOperationException) { mismatchEx = true; }
+
+    var completeMethod = typeof(GoogleAuthService).GetMethod("CompleteCodeExchangeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var session = await (Task<GoogleAccountSession>)completeMethod.Invoke(authSvc, [loadedCfg, "auth-code-1", "http://127.0.0.1:5000/callback/", rfcVerifier, CancellationToken.None])!;
+    string sessionFileText = File.ReadAllText(GoogleAccountSession.GetSessionPath());
+    var googleProfile = pm.EnsureGoogleAccountProfile(session);
+    var reloadedSession = GoogleAccountSession.Load();
+    await authSvc.SignOutAsync();
+    Check("Google OAuth token exchange, encrypted session persistence, profile binding, and sign-out work end-to-end",
+        authUri.Contains("code_challenge_method=S256") && mismatchEx
+        && session.Email == "alex@gmail.com" && !sessionFileText.Contains("tok-access-secret")
+        && reloadedSession?.AccessToken == "tok-access-secret"
+        && googleProfile.OwnerAccountId == "google-user-99" && googleProfile.Name == "Alex Rivera"
+        && !File.Exists(GoogleAccountSession.GetSessionPath()) && authSvc.CurrentSession == null,
+        $"profile={googleProfile.Name}; encrypted={!sessionFileText.Contains("tok-access-secret")}");
+
+    var publicClient = GoogleOAuthConfig.FromPublicId("123-publisher.apps.googleusercontent.com");
+    var returning = await (Task<GoogleAccountSession>)completeMethod.Invoke(authSvc, [publicClient, "auth-code-2",
+        "http://127.0.0.1:5000/callback/", rfcVerifier, CancellationToken.None])!;
+    var reopened = pm.EnsureGoogleAccountProfile(returning);
+    await authSvc.SignOutAsync();
+    var sent = System.Web.HttpUtility.ParseQueryString(oauthHandler.LastTokenForm);
+    Check("A mock provider accepting a public ID and PKCE reopens the existing local profile",
+        sent["client_id"] == publicClient.ClientId && sent["code_verifier"] == rfcVerifier &&
+        sent["client_secret"] == null && sent["code"] == "auth-code-2" && reopened.Id == googleProfile.Id,
+        "simulated second sign-in");
+
+    oauthHandler.RequireDesktopSecret = true;
+    bool rejected = false;
+    try
+    {
+        await (Task<GoogleAccountSession>)completeMethod.Invoke(authSvc, [publicClient, "mock-code",
+            "http://127.0.0.1:5000/callback/", rfcVerifier, CancellationToken.None])!;
+    }
+    catch (GoogleClientConfigurationException) { rejected = true; }
+    Check("Missing Desktop secret reports a client configuration failure without creating a session",
+        rejected && authSvc.CurrentSession == null && !File.Exists(GoogleAccountSession.GetSessionPath()),
+        "simulated invalid_request");
+    await (Task<GoogleAccountSession>)completeMethod.Invoke(authSvc, [loadedCfg, "mock-code-2",
+        "http://127.0.0.1:5000/callback/", rfcVerifier, CancellationToken.None])!;
+    sent = System.Web.HttpUtility.ParseQueryString(oauthHandler.LastTokenForm);
+    Check("Saved Desktop credential accompanies PKCE only in the token request",
+        sent["client_secret"] == loadedCfg.ClientSecret && sent["code_verifier"] == rfcVerifier &&
+        !authUri.Contains("client_secret") && !authUri.Contains(loadedCfg.ClientSecret),
+        "simulated configured sign-in");
+    await authSvc.SignOutAsync();
+
+    // Ranking, per-profile usage tracking, HWID fingerprint, and RPC segment submission checks
+    var nowUtc = DateTimeOffset.UtcNow;
+    var prevMonthUtc = new DateTimeOffset(nowUtc.Year, nowUtc.Month, 1, 0, 0, 0, TimeSpan.Zero).AddSeconds(-10);
+    string expectedMonth = nowUtc.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+
+    string defaultId = pm.GetAllProfiles()[0].Id;
+    pm.RecordAudioUsage(defaultId, TimeSpan.FromSeconds(45), prevMonthUtc);
+    pm.RecordAudioUsage(googleProfile.Id, TimeSpan.FromSeconds(30), nowUtc);
+    var balAfter = pm.RecordAudioUsage(defaultId, TimeSpan.FromSeconds(15), nowUtc.AddMinutes(1));
+    Check("Per-profile audio usage rolls monthly UTC counters and keeps all-time totals",
+        balAfter != null && balAfter.TotalAudioSeconds == 60 && balAfter.MonthlyAudioSeconds == 15 && balAfter.UsageMonthUtc == expectedMonth,
+        $"total={balAfter?.TotalAudioSeconds}, month={balAfter?.MonthlyAudioSeconds}, monthKey={balAfter?.UsageMonthUtc}");
+
+    var googleForRank = new GoogleAccountSession
+    {
+        UserId = "google-rank-1",
+        Email = "rank@gmail.com",
+        DisplayName = "RankPlayer",
+        SignedInUtc = DateTime.UtcNow
+    };
+    googleForRank.Save();
+    var rankDir = Path.Combine(profileRoot, "rank-rpc");
+    Directory.CreateDirectory(rankDir);
+    File.WriteAllText(Path.Combine(rankDir, "profiles.json"), File.ReadAllText(ProfileManager.GetProfilesPath()));
+    File.WriteAllText(Path.Combine(rankDir, "google-account.json"), File.ReadAllText(GoogleAccountSession.GetSessionPath()));
+
+    var hw1 = HardwareFingerprint.GetCurrent(rankDir);
+    var hw2 = HardwareFingerprint.GetCurrent(rankDir);
+    var localClient = new CommunityClient(rankDir);
+    var allBoard = localClient.BuildLocalPreviewPage(CommunityBoard.AllTime, TimeSpan.FromSeconds(10), "");
+    var monthBoard = localClient.BuildLocalPreviewPage(CommunityBoard.ThisMonth, TimeSpan.FromSeconds(10), "");
+    var googleSaveResult = await localClient.SaveProfileAsync("RankPlayerPro", true, true, false, false, CancellationToken.None);
+    Check("Local multi-profile rankings, HWID determinism, and Google ranking profile save work offline",
+        hw1.FingerprintHash.Length == 64 && hw1.FingerprintHash == hw2.FingerprintHash
+        && allBoard.Available && allBoard.Entries.Length >= 2 && allBoard.Entries[0].Score == 60 && allBoard.Entries[1].Score == 30
+        && monthBoard.Available && monthBoard.Entries.Length >= 2 && monthBoard.Entries[0].Score == 30 && monthBoard.Entries[1].Score == 15
+        && googleSaveResult.Success && localClient.GetCachedProfile()?.Nickname == "RankPlayerPro",
+        $"allTop={allBoard.Entries.FirstOrDefault()?.Nickname}:{allBoard.Entries.FirstOrDefault()?.Score}, monthTop={monthBoard.Entries.FirstOrDefault()?.Nickname}:{monthBoard.Entries.FirstOrDefault()?.Score}");
+
+    File.WriteAllText(Path.Combine(rankDir, "community.json"),
+        "{\"url\":\"https://rank.local\",\"publishableKey\":\"sb_publishable_testkey\",\"previewManualRequests\":true}");
+    AccountSessionStore.Save(rankDir, new AccountSessionState(
+        "rank@gmail.com", "RankPlayer", "tok-live-jwt", "free", 0, false, false, DateTimeOffset.UtcNow, [], hw1.FingerprintHash));
+    var rpcHandler = new UsageRpcMockHandler();
+    var onlineClient = new CommunityClient(rankDir, new HttpClient(rpcHandler));
+    var segStart = new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
+    bool validUpload = await onlineClient.SubmitUsageSegmentAsync(Guid.NewGuid(), segStart, segStart.AddSeconds(15), CancellationToken.None);
+    bool tooLongUpload = await onlineClient.SubmitUsageSegmentAsync(Guid.NewGuid(), segStart, segStart.AddSeconds(25), CancellationToken.None);
+    Check("Usage segment RPC submits valid <=20s intervals with HWID and rejects >20s gaps",
+        validUpload && !tooLongUpload && rpcHandler.Calls == 1 && rpcHandler.LastPath == "/rest/v1/rpc/lt_submit_usage_segment"
+        && rpcHandler.LastBearer == "tok-live-jwt" && rpcHandler.LastBody.Contains(hw1.FingerprintHash),
+        $"calls={rpcHandler.Calls}, path={rpcHandler.LastPath}, valid={validUpload}, tooLong={tooLongUpload}");
+
+    // Anti-AFK GuestAudioUsage checks with deterministic controllable clock
+    var afkDir = Path.Combine(profileRoot, "afk-clock");
+    var fakeTime = new TestTimeProvider(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+    var afkClock = new GuestAudioUsage(afkDir, fakeTime, TimeSpan.FromSeconds(30));
+    afkClock.Start();
+    fakeTime.Advance(TimeSpan.FromSeconds(15));
+    var idleTick1 = afkClock.CheckpointWithInterval();
+    fakeTime.Advance(TimeSpan.FromSeconds(15));
+    var idleTick2 = afkClock.CheckpointWithInterval();
+    bool idleBlocked = idleTick1.Added == TimeSpan.Zero && idleTick2.Added == TimeSpan.Zero && afkClock.IsIdleAfk;
+    Check("Anti-AFK clock awards zero time while app is left idle without translations",
+        idleBlocked && idleTick2.Total == TimeSpan.Zero,
+        $"tick1={idleTick1.Added.TotalSeconds}s, tick2={idleTick2.Added.TotalSeconds}s, idle={afkClock.IsIdleAfk}");
+
+    bool rejectedErr = afkClock.RecordTranslationActivity("hello", "[Failed to translate] hello");
+    bool accepted1 = afkClock.RecordTranslationActivity("hello world", "halo dunia");
+    fakeTime.Advance(TimeSpan.FromSeconds(15));
+    var activeTick = afkClock.CheckpointWithInterval();
+    fakeTime.Advance(TimeSpan.FromSeconds(19)); // Total since activity = 34s -> 15s remaining in 30s lease
+    var tailTick = afkClock.CheckpointWithInterval();
+    fakeTime.Advance(TimeSpan.FromSeconds(15)); // Still idle -> 0s added
+    var expiredTick = afkClock.CheckpointWithInterval();
+    bool wentIdleAfterExpiry = afkClock.IsIdleAfk;
+
+    bool dup1 = afkClock.RecordTranslationActivity("  Same  Text ", "Terjemahan Sama");
+    bool dup2 = afkClock.RecordTranslationActivity("same text", "terjemahan sama");
+    bool dup3Blocked = afkClock.RecordTranslationActivity("same text", "terjemahan sama");
+    Check("Anti-AFK clock credits active translation leases, trims tail after 30s, and blocks spam loops",
+        !rejectedErr && accepted1 && activeTick.Added == TimeSpan.FromSeconds(15)
+        && tailTick.Added == TimeSpan.FromSeconds(15) && expiredTick.Added == TimeSpan.Zero
+        && wentIdleAfterExpiry && dup1 && dup2 && !dup3Blocked && expiredTick.Total == TimeSpan.FromSeconds(30),
+        $"active={activeTick.Added.TotalSeconds}s, tail={tailTick.Added.TotalSeconds}s, wentIdle={wentIdleAfterExpiry}, total={expiredTick.Total.TotalSeconds}s, dup3={!dup3Blocked}");
+
+    // Badge system coverage: Donor ($3), Supporter ($19.99), Insider ($100), Active (1h+), Dedicated (10h+), Veteran (50h+), Legend (200h+), Top Translator (#1)
+    string[] smallDonor = CommunityBadge.ResolveIds("free", 300, true, 0, false);
+    string[] supporter20 = CommunityBadge.ResolveIds("supporter", 1999, false, 3_600, false);
+    string[] insider100 = CommunityBadge.ResolveIds("insider", 12000, true, 720_000, true);
+    bool usageTiersOk =
+        CommunityBadge.ForActiveSeconds(3_599) == null &&
+        CommunityBadge.ForActiveSeconds(3_600)?.Id == "Active Translator" &&
+        CommunityBadge.ForActiveSeconds(36_000)?.Id == "Dedicated" &&
+        CommunityBadge.ForActiveSeconds(180_000)?.Id == "Veteran" &&
+        CommunityBadge.ForActiveSeconds(720_000)?.Id == "Legend";
+    Check("Donor, license tier, active milestone, and #1 Top Translator badges resolve accurately",
+        smallDonor.SequenceEqual(["Donor"])
+        && supporter20.SequenceEqual(["Supporter", "Active Translator"])
+        && insider100.SequenceEqual(["Insider", "Donor", "Top Translator", "Legend"])
+        && usageTiersOk,
+        $"donor=[{string.Join(",", smallDonor)}], sup20=[{string.Join(",", supporter20)}], ins100=[{string.Join(",", insider100)}]");
+
+    // WPF STA window instantiation checks for all updated/new windows
+    bool allWindowsClean = false;
+    Exception? wpfError = null;
+    var uiThread = new Thread(() =>
+    {
+        try
+        {
+            var locale = LocalizationManager.Instance;
+            var subscriptions = typeof(LocalizationManager).GetField("LanguageChanged", Fields)!;
+            int before = (subscriptions.GetValue(locale) as Delegate)?.GetInvocationList().Length ?? 0;
+
+            var studio = new ProfileStudioWindow();
+            studio.Close();
+            var googleWin = new GoogleAccountWindow();
+            googleWin.Close();
+            var fbWin = new FeedbackWindow();
+            fbWin.Close();
+            var communityWin = new CommunityWindow(null!, TimeSpan.FromMinutes(12), showSupport: false);
+            communityWin.Close();
+            var ownerWin = new OwnerGrantsWindow(null!);
+            ownerWin.Close();
+            var devWin = new DeveloperWindow(null!);
+            devWin.Close();
+
+            int after = (subscriptions.GetValue(locale) as Delegate)?.GetInvocationList().Length ?? 0;
+            allWindowsClean = before == after;
+        }
+        catch (Exception ex) { wpfError = ex; }
+    });
+    uiThread.SetApartmentState(ApartmentState.STA);
+    uiThread.Start();
+    uiThread.Join();
+    Check("New and restyled WPF windows instantiate and release locale subscriptions cleanly",
+        allWindowsClean && wpfError == null,
+        wpfError?.ToString() ?? $"listenersBalanced={allWindowsClean}");
+}
+finally
+{
+    AppContext.SetData("LiveTranslatorOverlay.DataDirectory", null);
+    typeof(ProfileManager).GetMethod("ResetCacheForTests", Fields)!.Invoke(ProfileManager.Instance, null);
+    try { Directory.Delete(profileRoot, true); } catch { }
+}
+
+
 Console.WriteLine($"Audit checks: {passed}/{total} passed");
 Environment.ExitCode = passed == total ? 0 : 1;
 
@@ -424,5 +719,73 @@ sealed class GatedBetaMockHandler : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(manifestJson) };
         }
         return new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+}
+
+sealed class OAuthMockHandler : HttpMessageHandler
+{
+    public string LastTokenForm { get; private set; } = "";
+    public bool RequireDesktopSecret { get; set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        string url = request.RequestUri?.ToString() ?? "";
+        if (url.Contains("/token"))
+        {
+            LastTokenForm = await request.Content!.ReadAsStringAsync(token);
+            if (RequireDesktopSecret && !LastTokenForm.Contains("client_secret="))
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"error":"invalid_request","error_description":"client_secret is missing."}""")
+                };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"access_token\":\"tok-access-secret\",\"refresh_token\":\"tok-refresh-secret\",\"expires_in\":3600}")
+            };
+        }
+        if (url.Contains("/userinfo"))
+        {
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"sub\":\"google-user-99\",\"email\":\"alex@gmail.com\",\"name\":\"Alex Rivera\",\"given_name\":\"Alex\",\"email_verified\":true}")
+            };
+        }
+        return new HttpResponseMessage(HttpStatusCode.OK);
+    }
+}
+
+sealed class TestTimeProvider(DateTimeOffset startUtc) : TimeProvider
+{
+    private DateTimeOffset _utc = startUtc;
+    private long _ticks = TimeSpan.FromMinutes(10).Ticks;
+
+    public void Advance(TimeSpan delta)
+    {
+        _utc += delta;
+        _ticks += delta.Ticks;
+    }
+
+    public override DateTimeOffset GetUtcNow() => _utc;
+    public override long GetTimestamp() => _ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+}
+
+sealed class UsageRpcMockHandler : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+    public string LastPath { get; private set; } = "";
+    public string LastBearer { get; private set; } = "";
+    public string LastBody { get; private set; } = "";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Calls++;
+        LastPath = request.RequestUri?.AbsolutePath ?? "";
+        LastBearer = request.Headers.Authorization?.Parameter ?? "";
+        LastBody = request.Content != null ? await request.Content.ReadAsStringAsync(token) : "";
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"accepted\":true,\"awardedSeconds\":15}", Encoding.UTF8, "application/json")
+        };
     }
 }

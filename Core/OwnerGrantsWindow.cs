@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
@@ -12,15 +11,16 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace LiveTranslatorOverlay.Core;
 
 /// <summary>
-/// Developer-only window for inspecting user payment/support requests, guest donations,
+/// Embeddable developer panel for reviewing payment requests, guest donations,
 /// and granting or revoking Lifetime Supporter / Beta Insider access 1-by-1.
 /// </summary>
-public sealed class OwnerGrantsWindow : Window
+public sealed class OwnerGrantsPanel : Grid, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -40,28 +40,9 @@ public sealed class OwnerGrantsWindow : Window
 
     private AdminListResponse _currentData = new([], [], []);
 
-    public OwnerGrantsWindow(Window owner)
+    public OwnerGrantsPanel(bool showHeader = true)
     {
-        Owner = owner;
-        Title = "Owner Dashboard — Payments & Beta Grants";
-        Icon = AppBranding.LoadWindowIcon();
-        Width = 860;
-        Height = 680;
-        MinWidth = 640;
-        MinHeight = 500;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        FontSize = 13.5;
-
         Background = Solid("#121217");
-        Foreground = Solid("#F2F2F7");
-        if (!SystemParameters.HighContrast)
-        {
-            Resources.MergedDictionaries.Add(new ResourceDictionary
-            {
-                Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Dark.xaml")
-            });
-        }
 
         _urlBox = new TextBox
         {
@@ -154,8 +135,6 @@ public sealed class OwnerGrantsWindow : Window
         var revokeBtn = MakeButton("Revoke");
         var verifyGuestBtn = MakeButton("Verify Guest to Supporters", primary: true);
         var revokeBetaBtn = MakeButton("Deactivate Beta");
-        var closeBtn = MakeButton("Close");
-        closeBtn.IsCancel = true;
 
         saveConnBtn.Click += async (_, _) => await SaveConnectionAndReloadAsync();
         clearConnBtn.Click += (_, _) =>
@@ -174,25 +153,27 @@ public sealed class OwnerGrantsWindow : Window
         revokeBtn.Click += async (_, _) => await RevokeSelectedAccountAsync();
         verifyGuestBtn.Click += async (_, _) => await VerifySelectedGuestAsync();
         revokeBetaBtn.Click += async (_, _) => await RevokeSelectedInsiderBetaAsync();
-        closeBtn.Click += (_, _) => Close();
 
-        var rootPanel = new StackPanel { Margin = new Thickness(24, 16, 24, 16) };
+        var rootPanel = new StackPanel { Margin = new Thickness(showHeader ? 24 : 4, showHeader ? 16 : 4, showHeader ? 24 : 4, 16) };
 
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
-        if (AppBranding.CreateLogoControl(28) is { } logo)
+        if (showHeader)
         {
-            logo.Margin = new Thickness(0, 0, 12, 0);
-            header.Children.Add(logo);
-        }
-        header.Children.Add(new StackPanel
-        {
-            Children =
+            var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+            if (UiAssets.CreateLogoControl(28) is { } logo)
             {
-                new TextBlock { Text = "Payments & Beta Grants", FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Solid("#FAFAFA") },
-                new TextBlock { Text = "Review user support requests, verify payments 1-by-1, and unlock private Beta access.", FontSize = 12.5, Foreground = Solid("#A1A1AA") }
+                logo.Margin = new Thickness(0, 0, 12, 0);
+                header.Children.Add(logo);
             }
-        });
-        rootPanel.Children.Add(header);
+            header.Children.Add(new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = "Payments & Beta Grants", FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Solid("#FAFAFA") },
+                    new TextBlock { Text = "Review user support requests, verify payments 1-by-1, and unlock private Beta access.", FontSize = 12.5, Foreground = Solid("#A1A1AA") }
+                }
+            });
+            rootPanel.Children.Add(header);
+        }
 
         var connGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         connGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -200,8 +181,8 @@ public sealed class OwnerGrantsWindow : Window
         connGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var urlStack = new StackPanel { Children = { Label("Supabase URL (e.g. https://xxxx.supabase.co)"), _urlBox } };
         var keyStack = new StackPanel { Children = { Label("Service Role Key (stored locally via DPAPI)"), _serviceKeyBox } };
-        Grid.SetColumn(urlStack, 0);
-        Grid.SetColumn(keyStack, 2);
+        SetColumn(urlStack, 0);
+        SetColumn(keyStack, 2);
         connGrid.Children.Add(urlStack);
         connGrid.Children.Add(keyStack);
 
@@ -221,9 +202,9 @@ public sealed class OwnerGrantsWindow : Window
         var k1 = KpiTile("Account Requests Loaded", _kpiPending);
         var k2 = KpiTile("Verified Beta Insiders", _kpiInsiders);
         var k3 = KpiTile("Guest Donations Loaded", _kpiGuests);
-        Grid.SetColumn(k1, 0);
-        Grid.SetColumn(k2, 2);
-        Grid.SetColumn(k3, 4);
+        SetColumn(k1, 0);
+        SetColumn(k2, 2);
+        SetColumn(k3, 4);
         kpiGrid.Children.Add(k1);
         kpiGrid.Children.Add(k2);
         kpiGrid.Children.Add(k3);
@@ -301,22 +282,16 @@ public sealed class OwnerGrantsWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         SmoothScrollBehavior.Attach(scroll);
+        Children.Add(scroll);
 
-        var footer = new Border
-        {
-            Background = Solid("#16161D"),
-            BorderBrush = Solid("#2D2D3A"),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(24, 12, 24, 12),
-            Child = new DockPanel { LastChildFill = false, Children = { AlignRight(closeBtn) } }
-        };
-        DockPanel.SetDock(footer, Dock.Bottom);
-        var layout = new DockPanel { LastChildFill = true, Children = { footer, scroll } };
-        Content = layout;
-
-        SourceInitialized += (_, _) => CaptureExclusion.ExcludeFromCapture(this);
-        Closed += (_, _) => { _lifetime.Cancel(); _lifetime.Dispose(); };
         Loaded += async (_, _) => await RefreshAsync();
+    }
+
+    public void Dispose()
+    {
+        if (!_lifetime.IsCancellationRequested)
+            _lifetime.Cancel();
+        _lifetime.Dispose();
     }
 
     private (string Url, string Key)? ReadCredentials()
@@ -339,7 +314,7 @@ public sealed class OwnerGrantsWindow : Window
         await RefreshAsync();
     }
 
-    private async Task RefreshAsync()
+    public async Task RefreshAsync()
     {
         var creds = ReadCredentials();
         if (creds == null)
@@ -564,11 +539,10 @@ public sealed class OwnerGrantsWindow : Window
         BorderBrush = Solid(primary ? "#3B9CFF" : "#3A3A4A"),
         BorderThickness = new Thickness(1),
         FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
-        Cursor = System.Windows.Input.Cursors.Hand
+        Cursor = Cursors.Hand
     };
 
     private static Button WithMargin(Button b) { b.Margin = new Thickness(0, 0, 8, 0); return b; }
-    private static Button AlignRight(Button b) { DockPanel.SetDock(b, Dock.Right); return b; }
     private static SolidColorBrush Solid(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
 
     private sealed record AdminListResponse(
@@ -603,5 +577,68 @@ public sealed class OwnerGrantsWindow : Window
             d.ExplicitBetaActive ? "Yes" : "No",
             d.BetaGrantedAt?.ToLocalTime().ToString("yyyy-MM-dd") ?? "—",
             d.BetaNote ?? "");
+    }
+}
+
+/// <summary>
+/// Standalone window wrapper for direct OwnerGrantsWindow launches.
+/// </summary>
+public sealed class OwnerGrantsWindow : Window
+{
+    public OwnerGrantsWindow(Window? owner)
+    {
+        Owner = owner;
+        Title = "Owner Dashboard — Payments & Beta Grants";
+        Icon = UiAssets.AppIcon;
+        Width = 860;
+        Height = 680;
+        MinWidth = 640;
+        MinHeight = 500;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        FontSize = 13.5;
+
+        var panel = new OwnerGrantsPanel(showHeader: true);
+        Background = new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x17));
+        Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF7));
+        if (!SystemParameters.HighContrast)
+        {
+            try
+            {
+                Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Dark.xaml")
+                });
+            }
+            catch { }
+        }
+
+        var closeBtn = new Button
+        {
+            Content = "Close",
+            IsCancel = true,
+            Padding = new Thickness(14, 7, 14, 7),
+            Background = new SolidColorBrush(Color.FromRgb(0x26, 0x26, 0x32)),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x4A)),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand
+        };
+        closeBtn.Click += (_, _) => Close();
+        DockPanel.SetDock(closeBtn, Dock.Right);
+
+        var footer = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x1D)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x3A)),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(24, 12, 24, 12),
+            Child = new DockPanel { LastChildFill = false, Children = { closeBtn } }
+        };
+        DockPanel.SetDock(footer, Dock.Bottom);
+        Content = new DockPanel { LastChildFill = true, Children = { footer, panel } };
+
+        SourceInitialized += (_, _) => CaptureExclusion.ExcludeFromCapture(this);
+        Closed += (_, _) => panel.Dispose();
     }
 }

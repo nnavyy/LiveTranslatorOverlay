@@ -6,8 +6,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>1.1.6</Version>
-    <ApplicationIcon>Assets\app-icon.ico</ApplicationIcon>
+    <Version>1.1.7</Version>
+    <InformationalVersion>1.1.7-beta</InformationalVersion>
+    <ApplicationIcon>Assets\Brand\app-icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,16 +25,23 @@
     <Compile Remove="AudioDiag\**" />
     <Compile Remove="tests\**" />
     <Compile Remove="Core\LocalSpeechService.cs;Core\SpeechModelDownload.cs;Core\WhisperSttService.cs" />
-    <Compile Remove="Shared\**;MacApp\**;Core\Translation\**;Core\Localization\**;Core\Feedback\**;Core\Japanese\JapaneseScriptConverter.cs;Core\AppSettings.cs;Core\QuotaTracker.cs;Core\HallucinationDetector.cs;Core\Update\AppVersion.cs;Core\Update\ReleaseNotes.cs;Core\Update\StableRelease.cs" />
+    <Compile Remove="Shared\**;MacApp\**;Core\Translation\**;Core\Localization\**;Core\Feedback\**;Core\Profiles\**;Core\Auth\**;Core\Japanese\JapaneseScriptConverter.cs;Core\AppSettings.cs;Core\QuotaTracker.cs;Core\HallucinationDetector.cs;Core\Update\AppVersion.cs;Core\Update\ReleaseNotes.cs;Core\Update\StableRelease.cs" />
     <None Include="AudioDiag\**" />
     <None Update="appsettings.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <None Update="google-oauth.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <None Update="google-oauth.example.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <None Update="runtime\speech_worker.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="runtime\translation_worker.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="licenses\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Update="APP_LICENSE.md;PRIVACY.md;THIRD_PARTY_NOTICES.md;LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="APP_LICENSE.md;PRIVACY.md;THIRD_PARTY_NOTICES.md;LICENSE;docs\SUPABASE_SETUP_GUIDE.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\Brand\app-icon.ico" />
+    <Resource Include="Assets\Brand\logo-mark.png" />
+    <Resource Include="Assets\Avatars\*.png" />
+    <Resource Include="Assets\Characters\*.png" />
+    <Resource Include="Assets\Badges\*.png" />
     <Resource Include="Assets\app-logo.png" />
     <Resource Include="Assets\app-icon.ico" />
   </ItemGroup>

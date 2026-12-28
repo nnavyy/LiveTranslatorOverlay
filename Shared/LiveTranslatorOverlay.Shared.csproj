@@ -4,7 +4,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <Version>1.1.6</Version>
+    <Version>1.1.7</Version>
+    <InformationalVersion>1.1.7-beta</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.14" />
@@ -31,6 +32,8 @@
     <Compile Include="SentenceBoundaryDeduplicator.cs" />
     <Compile Include="Community/*.cs" />
     <Compile Include="Security/*.cs" />
+    <Compile Include="../Core/Profiles/*.cs" Link="Profiles/%(Filename)%(Extension)" />
+    <Compile Include="../Core/Auth/*.cs" Link="Auth/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../APP_LICENSE.md" LogicalName="APP_LICENSE.md" />
     <EmbeddedResource Include="../PRIVACY.md" LogicalName="PRIVACY.md" />
     <EmbeddedResource Include="../TERMS_REVISION.txt" LogicalName="TERMS_REVISION.txt" />

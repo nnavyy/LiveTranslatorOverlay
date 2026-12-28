@@ -3,12 +3,12 @@ RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
 
-Name "Live Translator Overlay"
+Name "Live Translator Overlay ${APP_VERSION} Beta"
 OutFile "${SETUP_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\LiveTranslatorOverlay"
 VIProductVersion "${APP_VERSION}.0"
 VIAddVersionKey "ProductName" "Live Translator Overlay"
-VIAddVersionKey "FileDescription" "Live Translator Overlay Setup"
+VIAddVersionKey "FileDescription" "Live Translator Overlay Beta Setup"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
 VIAddVersionKey "LegalCopyright" "Live Translator Overlay"
 SetCompressor zlib

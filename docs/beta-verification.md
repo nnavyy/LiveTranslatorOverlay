@@ -1,0 +1,32 @@
+# Verify the v1.1.7 public beta
+
+The first Windows beta with the profile editor uses the release tag `v1.1.7-ml-beta`. Its numeric version is `1.1.7` in the [Windows](../LiveTranslatorOverlay.csproj), [shared](../Shared/LiveTranslatorOverlay.Shared.csproj) and [Mac](../MacApp/LiveTranslatorMac.csproj) projects. The user-facing label is `v1.1.7-beta`.
+
+The [release workflow](../.github/workflows/release.yml) publishes beta tags as GitHub prereleases. The [stable feed](../updates/ml-stable.json) stays on v1.1.6. Users can download the beta directly from GitHub. The separate authenticated beta channel still requires access to the Community service.
+
+## Local checks
+
+From a Windows PowerShell prompt in the repository root, run the following commands with the .NET 10 SDK. The profile checks create temporary user data. The Community checks need a fresh folder for each run.
+
+```powershell
+dotnet build LiveTranslatorOverlay.csproj -c Release
+dotnet build tests/LocalCpuChecks -c Release
+$test = 'tests/LocalCpuChecks/bin/Release/net10.0-windows10.0.19041.0/LocalCpuChecks.dll'
+dotnet $test
+dotnet $test --ui
+dotnet $test --ui --studio "$PWD/bin/portrait-preview"
+dotnet $test --community-ui "$PWD/bin/community-$([guid]::NewGuid().ToString('N'))"
+foreach ($name in 'RegressionChecks','AuditChecks','SpeakerChecks') {
+    dotnet run --project "tests/$name" -c Release --nologo
+}
+./tests/check-google-package.ps1
+dotnet build MacApp/LiveTranslatorMac.csproj -c Release
+npm.cmd install --prefix "$env:TEMP\lto-beta-db-117" --no-save @electric-sql/pglite
+node tests/CommunityDatabase/verify.mjs "$env:TEMP\lto-beta-db-117"
+```
+
+The [regression checks](../tests/RegressionChecks/Program.cs) compare the assembly version, release notice and update metadata. They use a simulated v1.1.8 package to test the next update, reject a changed archive and preserve local settings. The update comparison uses three numeric components, so the next automatic stable update for a v1.1.7 beta installation must have a higher number.
+
+The [editor checks](../tests/LocalCpuChecks/DevProfileChecks.cs) cover mixing layers, changing colors, undo, photo switching, saving and reopening, and a JSON round trip. [Screenshots](avatars.md) show the editor with a sample profile. Account tests use fixtures. They do not perform live Google sign-in or update public rankings.
+
+Check the [GitHub Actions runs](https://github.com/nnavyy/LiveTranslatorOverlay/actions) for Windows packaging and the native Mac preview smoke tests. The Mac jobs run `bash MacApp/package-macos.sh` once for each processor architecture.

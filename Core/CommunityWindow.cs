@@ -7,6 +7,8 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using LiveTranslatorOverlay.Core.Auth;
+using LiveTranslatorOverlay.Core.Profiles;
 using LiveTranslatorOverlay.Core.Security;
 using ShapePath = System.Windows.Shapes.Path;
 
@@ -20,7 +22,7 @@ public sealed class CommunityWindow : Window
     {
         Owner = owner;
         Title = "Live Translator Community";
-        Icon = AppBranding.LoadWindowIcon();
+        Icon = UiAssets.AppIcon;
         var workArea = SystemParameters.WorkArea;
         double maxWidth = workArea.Width > 32 ? workArea.Width - 32 : 740;
         double maxHeight = workArea.Height > 32 ? workArea.Height - 32 : 760;
@@ -32,11 +34,33 @@ public sealed class CommunityWindow : Window
         FontSize = 14;
         if (!SystemParameters.HighContrast)
         {
-            Resources.MergedDictionaries.Add(new ResourceDictionary
+            try
             {
-                Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Dark.xaml")
-            });
+                Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Dark.xaml")
+                });
+            }
+            catch { }
+            try
+            {
+                Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/LiveTranslatorOverlay;component/Themes/Icons.xaml")
+                });
+                Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/LiveTranslatorOverlay;component/Themes/DesignSystem.xaml")
+                });
+            }
+            catch { }
             Resources.MergedDictionaries.Add(CommunityStyles);
+            try
+            {
+                var activeProfile = ProfileManager.Instance.GetActiveProfile();
+                UiAssets.ApplyAccentColor(Resources, activeProfile.AccentColorHex);
+            }
+            catch { }
         }
         Background = PodiumBrush("#121217", SystemColors.WindowBrush);
         Foreground = PodiumBrush("#F2F2F7", SystemColors.WindowTextBrush);
@@ -45,11 +69,23 @@ public sealed class CommunityWindow : Window
         var tabs = new TabControl { Background = Background };
         ApplyStyle(tabs, "CommunityTabControl");
         var rankingsTab = new TabItem { Header = "Rankings", Content = Rankings(localUsage) };
-        var supportTab = new TabItem { Header = "Support development", Content = Offers() };
+        var supportTab = new TabItem { Header = "Support", Content = Offers() };
         ApplyStyle(rankingsTab, "CommunityTabItem");
         ApplyStyle(supportTab, "CommunityTabItem");
         tabs.Items.Add(rankingsTab);
         tabs.Items.Add(supportTab);
+        var achievements = new TabItem { Header = "Achievements" };
+        ApplyStyle(achievements, "CommunityTabItem");
+        tabs.Items.Add(achievements);
+        tabs.SelectionChanged += (_, args) =>
+        {
+            if (args.OriginalSource != tabs || tabs.SelectedItem != achievements) return;
+            achievements.Content = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = BadgeGuideCard(new CommunityClient(AppSettings.DataDirectory), localUsage)
+            };
+        };
         tabs.SelectedIndex = showSupport ? 1 : 0;
 
         var footer = FooterBar();
@@ -66,7 +102,7 @@ public sealed class CommunityWindow : Window
     private Border FooterBar()
     {
         var terms = ActionButton("Terms and privacy", bottomMargin: 0);
-        terms.Click += (_, _) => App.ShowTerms(this);
+        terms.Click += (_, _) => MainWindow.ShowPrivacyDialog(this);
         var close = ActionButton("Close", bottomMargin: 0, rightMargin: 0);
         close.MinWidth = 88;
         close.IsCancel = true;
@@ -91,7 +127,7 @@ public sealed class CommunityWindow : Window
         var client = new CommunityClient(AppSettings.DataDirectory);
         var panel = new StackPanel { Margin = new Thickness(24, 16, 24, 16) };
 
-        UIElement headerMark = (UIElement?)AppBranding.CreateLogoControl(32)
+        UIElement headerMark = (UIElement?)UiAssets.CreateLogoControl(32)
             ?? PodiumAvatar(
                 PodiumBrush(CommunityPodium.AvatarFill, SystemColors.WindowBrush),
                 PodiumBrush(CommunityPodium.AvatarInk, SystemColors.WindowTextBrush));
@@ -112,7 +148,8 @@ public sealed class CommunityWindow : Window
             }
         });
 
-        panel.Children.Add(UserProfileCard(client, usage));
+        Action? reloadRankings = null;
+        panel.Children.Add(UserProfileCard(client, usage, () => reloadRankings?.Invoke()));
 
         panel.Children.Add(MutedLine("Board and nickname search", size: 12, bottom: 6, semiBold: true));
         var board = new ComboBox
@@ -285,6 +322,7 @@ public sealed class CommunityWindow : Window
         var pages = new WrapPanel { Margin = new Thickness(0, 2, 0, 0), Children = { previous, next, pageLabel } };
         panel.Children.Add(pages);
 
+
         int offset = 0;
         bool busy = false;
         Action? currentStatusAction = null;
@@ -387,6 +425,7 @@ public sealed class CommunityWindow : Window
 
         clearSearch.Click += async (_, _) => { search.Clear(); search.Focus(); await Load(0); };
         refresh.Click += async (_, _) => await Load(0);
+        reloadRankings = () => _ = Load(0);
         search.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await Load(0); };
         previous.Click += async (_, _) => await Load(Math.Max(0, offset - CommunityClient.PageSize));
         next.Click += async (_, _) => await Load(offset + CommunityClient.PageSize);
@@ -402,88 +441,178 @@ public sealed class CommunityWindow : Window
         return rankingsScroll;
     }
 
-    private Border UserProfileCard(CommunityClient client, TimeSpan localUsage)
+    private Border UserProfileCard(CommunityClient client, TimeSpan localUsage, Action? onProfileSaved = null)
     {
-        var monogramText = new TextBlock
+        var bannerHost = new ContentControl
         {
-            FontSize = 16,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = PodiumBrush("#F2F2F7", SystemColors.WindowTextBrush),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
+            Height = 112,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
-        var avatarCircle = new Border
+        var avatarHost = new ContentControl
         {
-            Width = 42,
-            Height = 42,
-            CornerRadius = new CornerRadius(21),
-            Background = PodiumBrush("#1A2638", SystemColors.ControlBrush),
-            BorderBrush = PodiumBrush("#2D4A73", SystemColors.WindowTextBrush),
-            BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 12, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = monogramText
+            Width = 78,
+            Height = 78
+        };
+        var avatarFrame = new Border
+        {
+            Width = 84,
+            Height = 84,
+            CornerRadius = new CornerRadius(42),
+            Background = PodiumBrush("#1A1A22", SystemColors.WindowBrush),
+            Padding = new Thickness(3),
+            Margin = new Thickness(0, -38, 12, 0),
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = avatarHost
         };
 
-        var nameText = Heading("", 15.5, bottom: 2);
+        var nameText = Heading("", 17, bottom: 2);
+        var languageLine = MutedLine("", size: 12, bottom: 0, semiBold: true);
+        var bioLine = MutedLine("", size: 13, bottom: 0);
+        bioLine.Margin = new Thickness(0, 8, 0, 0);
         var tierLine = MutedLine("", size: 12.5, bottom: 0);
         var metricAudioVal = Heading(GuestAudioUsage.Format(localUsage), 15, bottom: 0);
         var metricStandingVal = Heading("Local only", 15, bottom: 0);
 
         var nicknameBox = new TextBox { MaxLength = 24, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 8) };
         ApplyStyle(nicknameBox, "CommunityTextBox");
-        var publicUsageBox = new CheckBox { Content = "List my usage on public rankings", Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush), Margin = new Thickness(0, 0, 14, 6) };
-        var publicSupportBox = new CheckBox { Content = "Show my total support publicly", Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush), Margin = new Thickness(0, 0, 0, 6) };
+        var publicUsageBox = new CheckBox { Content = "List my active time on public rankings", Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush), Margin = new Thickness(0, 0, 14, 6) };
+        var publicSupportBox = new CheckBox { Content = "Show my total support publicly", Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush), Margin = new Thickness(0, 0, 14, 6) };
+        var showMedalsBox = new CheckBox { Content = "Show my badges publicly", Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush), IsChecked = true, Margin = new Thickness(0, 0, 0, 6) };
         var saveProfileBtn = ActionButton("Save ranking profile", primary: true, bottomMargin: 0, rightMargin: 8);
+        var editAvatarBtn = ActionButton("Edit profile", primary: false, bottomMargin: 0, rightMargin: 8);
+        var googleAccountBtn = ActionButton("Google Account", primary: false, bottomMargin: 0, rightMargin: 8);
         var saveStatus = MutedLine("", size: 12, bottom: 0);
         saveStatus.VerticalAlignment = VerticalAlignment.Center;
 
-        var editSection = new StackPanel
+        var earnedBadgesRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        var milestoneHint = MutedLine("", size: 11.5, bottom: 0);
+        milestoneHint.Margin = new Thickness(0, 4, 0, 0);
+
+        var rankingForm = new StackPanel
         {
-            Margin = new Thickness(0, 12, 0, 0),
+            Margin = new Thickness(0, 10, 0, 0),
             Children =
             {
                 MutedLine("Public ranking nickname (3–24 chars)", size: 12, bottom: 2),
                 nicknameBox,
-                new WrapPanel { Children = { publicUsageBox, publicSupportBox } },
+                new WrapPanel { Children = { publicUsageBox, publicSupportBox, showMedalsBox } },
                 new WrapPanel { Margin = new Thickness(0, 4, 0, 0), Children = { saveProfileBtn, saveStatus } }
             }
         };
-        var guestPrompt = MutedLine("Using guest mode. Sign in under Support development to pick a custom nickname and join public rankings.", size: 12.5, bottom: 0);
-        guestPrompt.Margin = new Thickness(0, 10, 0, 0);
+        var rankingOptions = new Expander
+        {
+            Header = "Ranking settings", Margin = new Thickness(0, 10, 0, 0), Content = rankingForm
+        };
+        ApplyStyle(rankingOptions, "CommunityExpander");
+        var profileActions = new WrapPanel
+        {
+            Margin = new Thickness(0, 12, 0, 0),
+            Children = { editAvatarBtn, googleAccountBtn }
+        };
+
+        void OpenGoogleAccountDialog()
+        {
+            var dlg = new GoogleAccountWindow { Owner = this, ConnectOnOpen = true };
+            dlg.ShowDialog();
+            NotifyAccountChanged();
+            onProfileSaved?.Invoke();
+        }
+
+        void OpenAvatarBuilder()
+        {
+            var dlg = new ProfileStudioWindow(ProfileManager.Instance.GetActiveProfile(), isNewProfile: false)
+            {
+                Owner = this
+            };
+            if (dlg.ShowDialog() == true) nicknameBox.Clear();
+            NotifyAccountChanged();
+            onProfileSaved?.Invoke();
+        }
+
+        googleAccountBtn.Click += (_, _) => OpenGoogleAccountDialog();
+        editAvatarBtn.Click += (_, _) => OpenAvatarBuilder();
 
         void BindProfileState()
         {
             var session = client.GetCachedSession();
+            var googleSession = GoogleAccountSession.Load(AppSettings.DataDirectory);
+            var activeProfile = ProfileManager.Instance.GetActiveProfile();
             var prof = client.GetCachedProfile();
             var hw = client.GetDeviceIdentity();
-            string handle = !string.IsNullOrWhiteSpace(prof?.Nickname)
-                ? prof.Nickname
-                : session?.DisplayName ?? hw.GuestDisplayTag;
-            monogramText.Text = handle.StartsWith("User#", StringComparison.Ordinal)
-                ? "#"
-                : char.ToUpperInvariant(handle[0]).ToString();
-            nameText.Text = handle;
-            tierLine.Text = session == null
-                ? $"Guest device · {hw.GuestDisplayTag}"
-                : $"{session.Email} · {session.TierDisplayName}";
-            metricStandingVal.Text = prof?.PublicUsage == true
-                ? "Public opt-in"
-                : session != null ? "Private account" : "Local only";
 
+            bool hasAccount = session != null || googleSession != null;
+            string defaultName = !string.IsNullOrWhiteSpace(prof?.Nickname)
+                ? prof.Nickname
+                : !string.IsNullOrWhiteSpace(session?.DisplayName)
+                    ? session.DisplayName
+                    : !string.IsNullOrWhiteSpace(googleSession?.DisplayName)
+                        ? googleSession.DisplayName
+                        : activeProfile?.Name ?? hw.GuestDisplayTag;
+
+            string handle = hasAccount ? defaultName : (!string.IsNullOrWhiteSpace(activeProfile?.Name) ? activeProfile.Name : hw.GuestDisplayTag);
+            bannerHost.Content = PublicAvatarRenderer.BuildProfileBanner(activeProfile, height: 112, cornerRadius: new CornerRadius(12, 12, 0, 0));
+            avatarHost.Content = PublicAvatarRenderer.BuildAvatar(activeProfile, 78);
+
+            nameText.Text = handle;
+            languageLine.Text = activeProfile?.LanguageTag ?? "";
+            languageLine.Visibility = languageLine.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            languageLine.Foreground = new SolidColorBrush(UiAssets.ParseHexColor(activeProfile?.AccentColorHex, Colors.LightBlue));
+            bioLine.Text = activeProfile?.Bio ?? "";
+            bioLine.Visibility = bioLine.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (session != null)
             {
-                editSection.Visibility = Visibility.Visible;
-                guestPrompt.Visibility = Visibility.Collapsed;
-                if (string.IsNullOrWhiteSpace(nicknameBox.Text))
-                    nicknameBox.Text = prof?.Nickname ?? session.DisplayName;
-                publicUsageBox.IsChecked = prof?.PublicUsage ?? false;
-                publicSupportBox.IsChecked = prof?.PublicSupport ?? false;
+                string googleTag = googleSession != null ? $" · Google ({googleSession.Email})" : "";
+                tierLine.Text = $"{session.Email} · {session.TierDisplayName}{googleTag}";
+            }
+            else if (googleSession != null)
+            {
+                string email = string.IsNullOrWhiteSpace(googleSession.Email) ? googleSession.DisplayName : googleSession.Email;
+                tierLine.Text = $"Google connected · {email}";
             }
             else
             {
-                editSection.Visibility = Visibility.Collapsed;
-                guestPrompt.Visibility = Visibility.Visible;
+                tierLine.Text = "";
+            }
+
+            tierLine.Visibility = hasAccount ? Visibility.Visible : Visibility.Collapsed;
+            long activeSeconds = Math.Max((long)Math.Floor(localUsage.TotalSeconds), activeProfile?.TotalAudioSeconds ?? 0);
+            metricAudioVal.Text = GuestAudioUsage.Format(TimeSpan.FromSeconds(activeSeconds));
+
+            var myBadges = CommunityBadgeVisual.ForLocalProfile(client, activeSeconds);
+            earnedBadgesRow.Children.Clear();
+            if (prof?.ShowMedals != false && myBadges.Length > 0)
+            {
+                earnedBadgesRow.Visibility = Visibility.Visible;
+                earnedBadgesRow.Children.Add(CommunityBadgeVisual.CreateBadgeShelf(myBadges, iconSize: 22, activeSeconds: activeSeconds));
+            }
+            else
+            {
+                earnedBadgesRow.Visibility = Visibility.Collapsed;
+            }
+
+            var (level, next, _) = TranslationLevels.At(activeSeconds);
+            milestoneHint.Text = next == null
+                ? $"Level {level} · All stars earned"
+                : $"Level {level} · {TranslationLevels.Duration(next.Seconds - activeSeconds)} to {next.Name}";
+
+            metricStandingVal.Text = prof?.PublicUsage == true
+                ? "Public opt-in"
+                : hasAccount ? "Signed in (local/private)" : "Local only";
+
+            if (hasAccount)
+            {
+                rankingOptions.Visibility = Visibility.Visible;
+                if (string.IsNullOrWhiteSpace(nicknameBox.Text))
+                    nicknameBox.Text = prof?.Nickname ?? session?.DisplayName ?? googleSession?.DisplayName ?? activeProfile?.Name ?? "";
+                publicUsageBox.IsChecked = prof?.PublicUsage ?? false;
+                publicSupportBox.IsChecked = prof?.PublicSupport ?? false;
+                showMedalsBox.IsChecked = prof?.ShowMedals ?? true;
+                googleAccountBtn.Content = googleSession != null ? "Google account" : "Connect Google";
+            }
+            else
+            {
+                rankingOptions.Visibility = Visibility.Collapsed;
+                googleAccountBtn.Content = "Sign in with Google";
             }
         }
 
@@ -497,9 +626,11 @@ public sealed class CommunityWindow : Window
             {
                 bool pubUsage = publicUsageBox.IsChecked == true;
                 bool pubSupp = publicSupportBox.IsChecked == true;
-                var res = await client.SaveProfileAsync(nicknameBox.Text, pubUsage, pubUsage, pubSupp, false, _lifetime.Token);
+                bool showMedals = showMedalsBox.IsChecked == true;
+                var res = await client.SaveProfileAsync(nicknameBox.Text, pubUsage, pubUsage, pubSupp, showMedals, _lifetime.Token);
                 saveStatus.Text = res.Message;
                 BindProfileState();
+                if (res.Success) onProfileSaved?.Invoke();
             }
             finally
             {
@@ -510,29 +641,64 @@ public sealed class CommunityWindow : Window
         var topRow = new Grid();
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var identityStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { nameText, tierLine } };
-        var metricsWrap = new StackPanel
+        var identityStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 0, 0), Children = { nameText, languageLine, tierLine } };
+        var activeMetricLabel = MutedLine("Active translation", size: 11, bottom: 2);
+        activeMetricLabel.ToolTip = "Total verified active translation hours";
+        var metricsWrap = new WrapPanel
         {
-            Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 12, 0, 4),
             Children =
             {
-                new StackPanel { Margin = new Thickness(12, 0, 16, 0), Children = { MutedLine("Audio on device", size: 11, bottom: 2), metricAudioVal } },
-                new StackPanel { Children = { MutedLine("Standing", size: 11, bottom: 2), metricStandingVal } }
+                new StackPanel { Margin = new Thickness(0, 0, 24, 0), Children = { activeMetricLabel, metricAudioVal } },
+                new StackPanel { Margin = new Thickness(0, 0, 24, 0), Children = { MutedLine("Standing", size: 11, bottom: 2), metricStandingVal } },
+                earnedBadgesRow
             }
         };
-        Grid.SetColumn(avatarCircle, 0);
+        Grid.SetColumn(avatarFrame, 0);
         Grid.SetColumn(identityStack, 1);
-        Grid.SetColumn(metricsWrap, 2);
-        topRow.Children.Add(avatarCircle);
+        topRow.Children.Add(avatarFrame);
         topRow.Children.Add(identityStack);
-        topRow.Children.Add(metricsWrap);
 
-        var card = Surface(new StackPanel { Children = { topRow, editSection, guestPrompt } }, tinted: false);
-        card.Margin = new Thickness(0, 0, 0, 12);
+        var bodyStack = new StackPanel
+        {
+            Margin = new Thickness(16, 0, 16, 14),
+            Children = { topRow, bioLine, metricsWrap, milestoneHint, profileActions, rankingOptions }
+        };
+        var card = new Border
+        {
+            Background = PodiumBrush("#1A1A22", SystemColors.WindowBrush),
+            BorderBrush = PodiumBrush("#2D2D3A", SystemColors.WindowTextBrush),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 0, 12),
+            ClipToBounds = true,
+            Child = new StackPanel { Children = { bannerHost, bodyStack } }
+        };
         return card;
+    }
+
+    private sealed class EntryBadgeStripConverter : IValueConverter
+    {
+        public object? Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            if (value is not CommunityRank entry) return null;
+            var badges = CommunityBadge.For(entry).Take(4).ToArray();
+            if (badges.Length == 0) return null;
+            var strip = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(7, 0, 0, 0)
+            };
+            foreach (var badge in badges)
+                strip.Children.Add(CommunityBadgeVisual.CreateIcon(badge, size: 16, margin: new Thickness(0, 0, 4, 0)));
+            return strip;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => Binding.DoNothing;
     }
 
     private DataGridTemplateColumn NicknameColumn(Action<CommunityRank, Button> openProfile)
@@ -542,6 +708,16 @@ public sealed class CommunityWindow : Window
         text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
         text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.NoWrap);
         text.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+
+        var badgeHost = new FrameworkElementFactory(typeof(ContentPresenter));
+        badgeHost.SetBinding(ContentPresenter.ContentProperty, new Binding("Entry") { Converter = new EntryBadgeStripConverter() });
+        badgeHost.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+
+        var rowPanel = new FrameworkElementFactory(typeof(StackPanel));
+        rowPanel.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+        rowPanel.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        rowPanel.AppendChild(text);
+        rowPanel.AppendChild(badgeHost);
 
         var button = new FrameworkElementFactory(typeof(Button));
         button.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
@@ -559,7 +735,7 @@ public sealed class CommunityWindow : Window
         {
             if (sender is Button { Tag: CommunityRank entry } origin) openProfile(entry, origin);
         }));
-        button.AppendChild(text);
+        button.AppendChild(rowPanel);
 
         return new DataGridTemplateColumn
         {
@@ -567,6 +743,22 @@ public sealed class CommunityWindow : Window
             CellTemplate = new DataTemplate { VisualTree = button },
             Width = new DataGridLength(1, DataGridLengthUnitType.Star)
         };
+    }
+
+    private static UserProfile? TryFindLocalProfile(string nickname)
+    {
+        if (string.IsNullOrWhiteSpace(nickname)) return null;
+        try
+        {
+            var all = ProfileManager.Instance.GetAllProfiles();
+            var match = all.FirstOrDefault(p => string.Equals(p.Name, nickname, StringComparison.OrdinalIgnoreCase));
+            if (match != null) return match;
+            var cachedState = UserProfileStore.Load(AppSettings.DataDirectory);
+            if (cachedState != null && string.Equals(cachedState.Nickname, nickname, StringComparison.OrdinalIgnoreCase))
+                return ProfileManager.Instance.GetActiveProfile();
+        }
+        catch { }
+        return null;
     }
 
     private Border Podium(IReadOnlyList<CommunityRank> leaders, CommunityBoard category, Action<CommunityRank, Button> openProfile)
@@ -583,7 +775,10 @@ public sealed class CommunityWindow : Window
             var (height, fill, ink) = CommunityPodium.Step(leader.Rank);
             var stepFill = PodiumBrush(fill, SystemColors.ControlBrush);
             var stepInk = PodiumBrush(ink, SystemColors.ControlTextBrush);
-            var avatar = PodiumAvatar(stepInk, avatarInk, size: 40);
+            var localProf = TryFindLocalProfile(leader.Nickname);
+            FrameworkElement avatar = localProf != null
+                ? PublicAvatarRenderer.BuildAvatar(localProf, 48)
+                : PodiumAvatar(stepInk, avatarInk, size: 42);
             avatar.Margin = new Thickness(0, 0, 0, 4);
 
             var name = new TextBlock
@@ -601,7 +796,7 @@ public sealed class CommunityWindow : Window
                 Content = name,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 0, 0, 4),
+                Margin = new Thickness(0, 0, 0, 2),
                 ToolTip = $"View profile · {leader.Nickname}"
             };
             if (!SystemParameters.HighContrast && TryFindResource("CommunityLinkButton") is Style linkStyle)
@@ -610,6 +805,15 @@ public sealed class CommunityWindow : Window
                 profile.Style = HighContrastLinkStyle();
             System.Windows.Automation.AutomationProperties.SetName(profile, leader.Nickname);
             profile.Click += (_, _) => openProfile(leader, profile);
+
+            var podiumBadges = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            foreach (var badge in CommunityBadge.For(leader).Take(3))
+                podiumBadges.Children.Add(CommunityBadgeVisual.CreateIcon(badge, size: 18, margin: new Thickness(2, 0, 2, 0)));
 
             var step = new Border
             {
@@ -629,12 +833,15 @@ public sealed class CommunityWindow : Window
                     }
                 }
             };
+            var entryChildren = new UIElement[] { avatar, profile };
             var entry = new StackPanel
             {
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(6, 0, 6, 0),
-                Children = { avatar, profile, step }
+                Margin = new Thickness(6, 0, 6, 0)
             };
+            foreach (var child in entryChildren) entry.Children.Add(child);
+            if (podiumBadges.Children.Count > 0) entry.Children.Add(podiumBadges);
+            entry.Children.Add(step);
             Grid.SetColumn(entry, CommunityPodium.Column(index, leaders.Count));
             row.Children.Add(entry);
         }
@@ -689,10 +896,13 @@ public sealed class CommunityWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(close, "Close profile");
         close.Click += (_, _) => closeProfile();
 
-        var avatar = PodiumAvatar(
-            PodiumBrush(CommunityPodium.AvatarFill, SystemColors.WindowBrush),
-            PodiumBrush(CommunityPodium.AvatarInk, SystemColors.WindowTextBrush),
-            size: 40);
+        var localProf = TryFindLocalProfile(entry.Nickname);
+        FrameworkElement avatar = localProf != null
+            ? PublicAvatarRenderer.BuildAvatar(localProf, 42)
+            : PodiumAvatar(
+                PodiumBrush(CommunityPodium.AvatarFill, SystemColors.WindowBrush),
+                PodiumBrush(CommunityPodium.AvatarInk, SystemColors.WindowTextBrush),
+                size: 40);
         avatar.Margin = new Thickness(0, 0, 12, 0);
 
         var nameText = new TextBlock
@@ -747,23 +957,29 @@ public sealed class CommunityWindow : Window
 
         var tierLabel = new TextBlock
         {
-            Text = "Support tier",
+            Text = "Badges & achievements",
             FontSize = 12,
             Foreground = PodiumBrush("#A1A1AA", SystemColors.WindowTextBrush),
-            Margin = new Thickness(0, 0, 0, 4)
+            Margin = new Thickness(0, 0, 0, 6)
         };
-        var resolvedTiers = CommunityBadge.For(entry).Select(b => b.Name).ToArray();
-        var tierText = new TextBlock
+        var resolvedBadges = CommunityBadge.For(entry).ToArray();
+        UIElement badgesContent;
+        if (resolvedBadges.Length > 0)
+            badgesContent = CommunityBadgeVisual.CreateBadgeShelf(resolvedBadges, iconSize: 22);
+        else
         {
-            Text = resolvedTiers.Length > 0 ? string.Join(" · ", resolvedTiers) : "No public tier",
-            FontSize = 13.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = PodiumBrush("#F2F2F7", SystemColors.WindowTextBrush)
-        };
+            badgesContent = new TextBlock
+            {
+                Text = "No public badges yet",
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = PodiumBrush("#F2F2F7", SystemColors.WindowTextBrush)
+            };
+        }
 
         var card = new Border
         {
-            Width = 344,
+            Width = 360,
             Background = PodiumBrush("#16161D", SystemColors.WindowBrush),
             BorderBrush = PodiumBrush("#323242", SystemColors.WindowTextBrush),
             BorderThickness = new Thickness(1),
@@ -771,7 +987,7 @@ public sealed class CommunityWindow : Window
             Padding = new Thickness(16),
             Child = new StackPanel
             {
-                Children = { header, divider, contributionsLabel, contributionsValue, tierLabel, tierText }
+                Children = { header, divider, contributionsLabel, contributionsValue, tierLabel, badgesContent }
             }
         };
         if (!SystemParameters.HighContrast)
@@ -795,62 +1011,19 @@ public sealed class CommunityWindow : Window
     {
         var panel = new StackPanel { Margin = new Thickness(24, 16, 24, 16) };
 
-        panel.Children.Add(Heading("Support & Account", 24, bottom: 6));
+        panel.Children.Add(Heading("Support & Account", 24, bottom: 4));
 
-        var intro = Line(SupportCatalog.Intro, size: 13.5, bottom: 12);
+        var intro = Line(
+            "Core translation is free with no sign-in required. Choose an optional account and support tier below.",
+            size: 13.5, bottom: 14);
         intro.Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush);
         panel.Children.Add(intro);
 
         var client = new CommunityClient(AppSettings.DataDirectory);
-        panel.Children.Add(AccountAndChannelSection(client));
-
-        var lifetimeGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-        lifetimeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        lifetimeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
-        lifetimeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        var lifetimeCards = new List<Border>();
-        foreach (var offer in SupportCatalog.Offers)
-        {
-            if (offer.Cents.HasValue)
-            {
-                var card = LifetimeOfferCard(offer);
-                int col = lifetimeCards.Count == 0 ? 0 : 2;
-                Grid.SetColumn(card, col);
-                lifetimeGrid.Children.Add(card);
-                lifetimeCards.Add(card);
-            }
-            else
-            {
-                panel.Children.Add(lifetimeGrid);
-                panel.Children.Add(MutedLine(SupportCatalog.IndependenceNote, size: 12.5, bottom: 12));
-                panel.Children.Add(DonationCard(offer));
-            }
-        }
-
-        panel.Children.Add(SelectableCheckoutSection(client));
-
-        var purchaseHeading = Heading("Checkout status", 15.5, bottom: 4);
-        var closedLine = Line(SupportCatalog.Closed, size: 13.5, bottom: 4);
-        closedLine.FontWeight = FontWeights.SemiBold;
-        var availabilityLine = MutedLine(SupportCatalog.AvailabilityNote, size: 13, bottom: 0);
-        availabilityLine.Foreground = PodiumBrush("#A1A1AA", SystemColors.WindowTextBrush);
-
-        var purchase = new StackPanel { Children = { purchaseHeading, closedLine, availabilityLine } };
-        if (client.ManualRequestPreview)
-        {
-            var expander = new Expander
-            {
-                Header = "Developer-assisted request (staging preview)",
-                Margin = new Thickness(0, 12, 0, 0),
-                Content = ManualRequestForm(client)
-            };
-            ApplyStyle(expander, "CommunityExpander");
-            purchase.Children.Add(expander);
-        }
-        var purchaseSurface = Surface(purchase, tinted: false);
-        purchaseSurface.Margin = new Thickness(0);
-        panel.Children.Add(purchaseSurface);
+        var (accountCard, expandEmailSignIn) = AccountSection(client);
+        panel.Children.Add(SupportTierAndFormSection(client, expandEmailSignIn));
+        panel.Children.Add(accountCard);
+        panel.Children.Add(UpdateChannelCard(client));
 
         var offersScroll = new ScrollViewer
         {
@@ -869,121 +1042,147 @@ public sealed class CommunityWindow : Window
         foreach (var cb in _accountRefreshCallbacks) cb();
     }
 
-    private UIElement AccountAndChannelSection(CommunityClient client)
+    private static string FormatLedgerStatus(string? rawStatus) => (rawStatus ?? "").Trim().ToLowerInvariant() switch
+    {
+        "verified" => "Verified",
+        "pending" => "Pending verification",
+        "cancelled" or "revoked" => "Cancelled",
+        "staged-preview" or "tracked-staging" => "Preview",
+        "guest-tracked" => "Recorded (Guest)",
+        _ => string.IsNullOrWhiteSpace(rawStatus) ? "Recorded" : rawStatus
+    };
+
+    private (UIElement Card, Action ExpandEmailSignIn) AccountSection(CommunityClient client)
     {
         var hw = client.GetDeviceIdentity();
         var provenance = EntitlementSignature.GetRunningBinaryProvenance();
         string binShort = provenance.Sha256.Length >= 12 ? provenance.Sha256[..12] : "dev";
 
-        var summaryHeading = Heading("Optional login, device identity & release channel", 15.5, bottom: 4);
-        var deviceIdentityText = MutedLine(
-            $"Guest handle: {hw.GuestDisplayTag} · Salted HWID: {HardwareFingerprint.FormatShortHash(hw.FingerprintHash)} · Binary SHA-256: {binShort}",
-            size: 11.5, bottom: 6);
+        var stepHeading = Heading("Account", 15.5, bottom: 4);
         var accountSummaryText = MutedLine("", size: 13, bottom: 8);
         accountSummaryText.Foreground = PodiumBrush("#E5E5F0", SystemColors.WindowTextBrush);
-        var historyList = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
 
+        var googleBtn = ActionButton("Continue with Google", primary: false, bottomMargin: 8, rightMargin: 8);
+        var refreshBtn = ActionButton("Refresh status", bottomMargin: 8, rightMargin: 8);
+        var signOutBtn = ActionButton("Sign out", bottomMargin: 8, rightMargin: 0);
+        var historyList = new StackPanel { Margin = new Thickness(0, 2, 0, 8) };
+
+        var otpHelp = MutedLine(
+            client.HasOnlineAccountService
+                ? "We will send a 6-digit verification code to your email."
+                : "Preview mode: enter your email and any 6 digits (e.g. 123456) to test email sign-in.",
+            size: 12, bottom: 6);
+        var emailLabel = MutedLine("Email address", size: 11.5, bottom: 2);
         var emailBox = new TextBox { MaxLength = 254, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 6) };
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(emailBox, emailLabel);
+        System.Windows.Automation.AutomationProperties.SetName(emailBox, "Email address");
         ApplyStyle(emailBox, "CommunityTextBox");
+        var codeLabel = MutedLine("6-digit verification code", size: 11.5, bottom: 2);
         var codeBox = new TextBox { MaxLength = 6, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 8) };
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(codeBox, codeLabel);
         ApplyStyle(codeBox, "CommunityTextBox");
-        var sendCodeBtn = ActionButton("Send login code", bottomMargin: 6, rightMargin: 8);
-        var verifyBtn = ActionButton("Sign in", primary: true, bottomMargin: 6, rightMargin: 8);
-        var refreshBtn = ActionButton("Refresh access status", bottomMargin: 6, rightMargin: 8);
-        var signOutBtn = ActionButton("Sign out", bottomMargin: 6, rightMargin: 0);
-        var authStatus = MutedLine("", size: 12.5, bottom: 8);
+        var sendCodeBtn = ActionButton("Send code", bottomMargin: 6, rightMargin: 8);
+        var verifyBtn = ActionButton("Verify & Sign in", primary: true, bottomMargin: 6, rightMargin: 0);
+        var authStatus = MutedLine("", size: 12, bottom: 0);
         authStatus.Foreground = PodiumBrush("#B8F2D0", SystemColors.WindowTextBrush);
 
-        var settings = AppSettings.Load();
-        var channelOptions = new List<(string Key, string Label)>
+        var techDetailsExpander = new Expander
         {
-            ("stable", "Stable (Public releases)"),
-            ("beta", "Beta (Developer-verified Insider)")
+            Header = "Technical device details",
+            IsExpanded = false,
+            Margin = new Thickness(0, 6, 0, 0),
+            Content = MutedLine(
+                $"Guest handle: {hw.GuestDisplayTag} · Salted HWID: {HardwareFingerprint.FormatShortHash(hw.FingerprintHash)} · Binary SHA-256: {binShort}",
+                size: 11.5, bottom: 0)
         };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(techDetailsExpander, "SupportDeviceDetails");
+        ApplyStyle(techDetailsExpander, "CommunityExpander");
 
-        var channelCombo = new ComboBox
+        var emailOtpExpander = new Expander
         {
-            ItemsSource = channelOptions.Select(o => o.Label).ToArray(),
-            Margin = new Thickness(0, 0, 0, 6)
+            Header = "Account & email sign-in",
+            IsExpanded = false,
+            Margin = new Thickness(0, 2, 0, 0),
+            Content = new StackPanel
+            {
+                Margin = new Thickness(4, 8, 4, 2),
+                Children =
+                {
+                    otpHelp,
+                    emailLabel,
+                    emailBox,
+                    codeLabel,
+                    codeBox,
+                    new WrapPanel { Children = { sendCodeBtn, verifyBtn } },
+                    authStatus,
+                    techDetailsExpander
+                }
+            }
         };
-        ApplyStyle(channelCombo, "CommunityComboBox");
-        int initialIdx = channelOptions.FindIndex(o => string.Equals(o.Key, settings.UpdateChannel, StringComparison.OrdinalIgnoreCase));
-        channelCombo.SelectedIndex = initialIdx >= 0 ? initialIdx : 0;
-        var channelHint = MutedLine("", size: 12, bottom: 0);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(emailOtpExpander, "SupportAccount");
+        ApplyStyle(emailOtpExpander, "CommunityExpander");
 
         void RefreshView()
         {
             var session = client.GetCachedSession();
+            var googleSession = GoogleAccountSession.Load(AppSettings.DataDirectory);
+            googleBtn.Content = googleSession != null ? "Manage Google Account" : "Continue with Google";
+
+            historyList.Children.Clear();
             if (session == null)
             {
-                accountSummaryText.Text = client.HasOnlineAccountService
-                    ? $"Not signed in. Login is optional for translation & guest donations (shown as {hw.GuestDisplayTag}), and required for Community Rankings or badges. OTP emails send from {ProjectDomainConfig.NoReplyAddress}."
-                    : $"Not signed in (local staging ready). Login is optional for guest donations ({hw.GuestDisplayTag}); enter email + any 6 digits (e.g. 123456) to sign in for rankings & badges.";
-                emailBox.Visibility = codeBox.Visibility = sendCodeBtn.Visibility = verifyBtn.Visibility = Visibility.Visible;
+                string googleLine = googleSession != null
+                    ? $"Google account connected: {googleSession.DisplayName} ({googleSession.Email}).\n"
+                    : "";
+                accountSummaryText.Text =
+                    $"{googleLine}Guest donations use {hw.GuestDisplayTag}. Google connects your local profile. Sign in by email to claim a lifetime tier or edit your ranking nickname.";
+                emailOtpExpander.Visibility = Visibility.Visible;
                 refreshBtn.Visibility = signOutBtn.Visibility = Visibility.Collapsed;
-                historyList.Children.Clear();
+
                 var guestLedger = client.GetGuestDonations();
                 if (guestLedger?.History is { Length: > 0 })
                 {
-                    historyList.Children.Add(MutedLine($"Guest donations recorded for {guestLedger.GuestTag} ({AccountSessionStore.FormatUsd(guestLedger.TotalDonatedCents)} total):", size: 12, bottom: 4, semiBold: true));
-                    foreach (var entry in guestLedger.History.Reverse().Take(6))
+                    historyList.Children.Add(MutedLine(
+                        $"Recorded guest donations for {guestLedger.GuestTag} ({AccountSessionStore.FormatUsd(guestLedger.TotalDonatedCents)} total):",
+                        size: 12, bottom: 4, semiBold: true));
+                    foreach (var entry in guestLedger.History.Reverse().Take(5))
                     {
-                        historyList.Children.Add(MutedLine($"• {entry.CreatedUtc:yyyy-MM-dd} · {entry.AmountLabel} · {guestLedger.GuestTag} ({entry.Status})", size: 12, bottom: 2));
+                        historyList.Children.Add(MutedLine(
+                            $"• {entry.CreatedUtc:yyyy-MM-dd} · {entry.AmountLabel} · {FormatLedgerStatus(entry.Status)}",
+                            size: 12, bottom: 2));
                     }
                 }
             }
             else
             {
-                string modeLabel = session.IsLocalStaging ? "Local staging" : "Synced";
-                string hwidLabel = !string.IsNullOrWhiteSpace(session.HardwareFingerprintHash)
-                    ? HardwareFingerprint.FormatShortHash(session.HardwareFingerprintHash)
-                    : HardwareFingerprint.FormatShortHash(hw.FingerprintHash);
-                string entitlementSuffix = session.Entitlement != null ? " · ECDSA signed" : "";
-                accountSummaryText.Text = $"Signed in: {session.Email} ({modeLabel}{entitlementSuffix})\nActive tier: {session.TierDisplayName}\nTracked donations & support: {AccountSessionStore.FormatUsd(session.TotalDonatedCents)} · Device: {hwidLabel}";
-                emailBox.Visibility = codeBox.Visibility = sendCodeBtn.Visibility = verifyBtn.Visibility = Visibility.Collapsed;
+                string modeLabel = session.IsLocalStaging ? "Preview" : "Synced";
+                string googleLine = googleSession != null ? $" · Google ({googleSession.Email})" : "";
+                accountSummaryText.Text =
+                    $"Signed in: {session.Email} ({modeLabel}{googleLine})\nActive tier: {session.TierDisplayName} · Total recorded: {AccountSessionStore.FormatUsd(session.TotalDonatedCents)}";
+                emailOtpExpander.Visibility = Visibility.Collapsed;
                 refreshBtn.Visibility = signOutBtn.Visibility = Visibility.Visible;
-                historyList.Children.Clear();
+
                 if (session.History is { Length: > 0 })
                 {
-                    historyList.Children.Add(MutedLine("Recent support & donation ledger:", size: 12, bottom: 4, semiBold: true));
-                    foreach (var entry in session.History.Reverse().Take(6))
+                    historyList.Children.Add(MutedLine("Recent support history:", size: 12, bottom: 4, semiBold: true));
+                    foreach (var entry in session.History.Reverse().Take(5))
                     {
-                        historyList.Children.Add(MutedLine($"• {entry.CreatedUtc:yyyy-MM-dd} · {entry.OfferTitle} · {entry.AmountLabel} ({entry.Status})", size: 12, bottom: 2));
+                        historyList.Children.Add(MutedLine(
+                            $"• {entry.CreatedUtc:yyyy-MM-dd} · {entry.OfferTitle} · {entry.AmountLabel} ({FormatLedgerStatus(entry.Status)})",
+                            size: 12, bottom: 2));
                     }
                 }
             }
-
-            string ch = channelOptions[Math.Max(0, channelCombo.SelectedIndex)].Key;
-            channelHint.Text = ch switch
-            {
-                "beta" => session?.BetaAccessUnlocked == true
-                    ? "Beta channel unlocked on your Insider account."
-                    : "Locked until the developer verifies a US$100 Lifetime Insider contribution. Click Refresh access status after approval.",
-                _ => "Stable channel receives verified public releases."
-            };
         }
 
         _accountRefreshCallbacks.Add(RefreshView);
         RefreshView();
 
-        channelCombo.SelectionChanged += (_, _) =>
+        googleBtn.Click += (_, _) =>
         {
-            string selectedKey = channelOptions[Math.Max(0, channelCombo.SelectedIndex)].Key;
-            var current = AppSettings.Load();
-            if (selectedKey == "beta" && client.GetCachedSession()?.BetaAccessUnlocked != true)
-            {
-                if (!string.Equals(current.UpdateChannel, "stable", StringComparison.OrdinalIgnoreCase))
-                {
-                    current.UpdateChannel = "stable";
-                    current.Save();
-                }
-            }
-            else
-            {
-                current.UpdateChannel = selectedKey;
-                current.Save();
-            }
-            RefreshView();
+            var dlg = new GoogleAccountWindow { Owner = this, ConnectOnOpen = true };
+            dlg.ShowDialog();
+            NotifyAccountChanged();
         };
 
         sendCodeBtn.Click += async (_, _) =>
@@ -1026,13 +1225,6 @@ public sealed class CommunityWindow : Window
             {
                 var res = await client.RefreshAccountStatusAsync(_lifetime.Token);
                 authStatus.Text = res.Message;
-                if (res.Success && res.Session?.BetaAccessUnlocked == true &&
-                    channelOptions[Math.Max(0, channelCombo.SelectedIndex)].Key == "beta")
-                {
-                    var current = AppSettings.Load();
-                    current.UpdateChannel = "beta";
-                    current.Save();
-                }
                 NotifyAccountChanged();
             }
             finally
@@ -1052,70 +1244,127 @@ public sealed class CommunityWindow : Window
         {
             Children =
             {
-                summaryHeading,
-                deviceIdentityText,
+                stepHeading,
                 accountSummaryText,
-                emailBox,
-                codeBox,
-                new WrapPanel { Children = { sendCodeBtn, verifyBtn, refreshBtn, signOutBtn } },
-                authStatus,
+                new WrapPanel { Children = { googleBtn, refreshBtn, signOutBtn } },
                 historyList,
-                MutedLine("Release update channel", size: 12, bottom: 4, semiBold: true),
-                channelCombo,
-                channelHint
+                emailOtpExpander
             }
         }, tinted: false);
         card.Margin = new Thickness(0, 0, 0, 12);
-        return card;
+        void ExpandEmail()
+        {
+            emailOtpExpander.IsExpanded = true;
+            emailBox.BringIntoView();
+            emailBox.Focus();
+        }
+        return (card, ExpandEmail);
     }
 
-    private UIElement SelectableCheckoutSection(CommunityClient client)
+    private UIElement SupportTierAndFormSection(CommunityClient client, Action expandEmailSignIn)
     {
-        var offerSelect = new ComboBox
-        {
-            ItemsSource = SupportCatalog.Offers,
-            DisplayMemberPath = nameof(SupportOffer.Label),
-            SelectedIndex = 0,
-            Margin = new Thickness(0, 0, 0, 8)
-        };
-        ApplyStyle(offerSelect, "CommunityComboBox");
+        var radioPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var radios = new Dictionary<string, RadioButton>(StringComparer.OrdinalIgnoreCase);
+        var supporterOffer = SupportCatalog.Offers.First(o => o.Id == "supporter");
+        var insiderOffer = SupportCatalog.Offers.First(o => o.Id == "insider");
+        var donationOffer = SupportCatalog.Offers.First(o => o.Id == "donation");
+        string selectedOfferId = "donation";
 
-        var customAmountPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
-        var amountBox = new TextBox { Text = "10.00", MaxLength = 8, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 6) };
+        foreach (var offer in new[] { donationOffer, supporterOffer, insiderOffer })
+        {
+            var radio = new RadioButton
+            {
+                Content = offer.Label,
+                GroupName = "SupportOffers",
+                Tag = offer,
+                IsChecked = offer.Id == "donation",
+                Foreground = PodiumBrush("#E5E5F0", SystemColors.WindowTextBrush),
+                Margin = new Thickness(0, 0, 14, 6),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(radio, $"SupportOffer_{offer.Id}");
+            radios[offer.Id] = radio;
+            radioPanel.Children.Add(radio);
+        }
+
+        void SelectOfferById(string offerId)
+        {
+            if (radios.TryGetValue(offerId, out var r))
+                r.IsChecked = true;
+        }
+
+        var lifetimeGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        lifetimeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        lifetimeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        lifetimeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var supporterCard = LifetimeOfferCard(supporterOffer, () => SelectOfferById("supporter"));
+        var insiderCard = LifetimeOfferCard(insiderOffer, () => SelectOfferById("insider"));
+        Grid.SetColumn(supporterCard, 0);
+        Grid.SetColumn(insiderCard, 2);
+        lifetimeGrid.Children.Add(supporterCard);
+        lifetimeGrid.Children.Add(insiderCard);
+
+        var donationCard = DonationCard(donationOffer, () => SelectOfferById("donation"));
+
+        var customAmountPanel = new StackPanel { Visibility = Visibility.Visible, Margin = new Thickness(0, 0, 0, 8) };
+        var amountBox = new TextBox { Text = "5.00", MaxLength = 8, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 6) };
         ApplyStyle(amountBox, "CommunityTextBox");
         var presetWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
-        foreach (var preset in new[] { 5, 10, 25 })
+        foreach (var preset in new[] { 3, 5, 10, 25 })
         {
             var btn = ActionButton($"US${preset}", bottomMargin: 0, rightMargin: 6);
             btn.Click += (_, _) => amountBox.Text = preset.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
             presetWrap.Children.Add(btn);
         }
-        customAmountPanel.Children.Add(MutedLine("Choose a preset or custom USD donation amount:", size: 12, bottom: 2));
+        customAmountPanel.Children.Add(MutedLine("Choose a quick amount or type any USD figure:", size: 12, bottom: 2));
         customAmountPanel.Children.Add(presetWrap);
         customAmountPanel.Children.Add(amountBox);
 
         var noteBox = new TextBox { MaxLength = 200, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 8) };
         ApplyStyle(noteBox, "CommunityTextBox");
 
-        offerSelect.SelectionChanged += (_, _) =>
-        {
-            bool isDonation = (offerSelect.SelectedItem as SupportOffer)?.Id == "donation";
-            customAmountPanel.Visibility = isDonation ? Visibility.Visible : Visibility.Collapsed;
-        };
-
-        var submitChoiceBtn = ActionButton("Select license / record support", primary: true, bottomMargin: 6, rightMargin: 0);
+        var submitChoiceBtn = ActionButton("Continue / Record Support", primary: true, bottomMargin: 6, rightMargin: 0);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(submitChoiceBtn, "SupportSubmit");
         var resultLine = MutedLine("", size: 12.5, bottom: 0);
         resultLine.Foreground = PodiumBrush("#B8F2D0", SystemColors.WindowTextBrush);
 
+        void UpdateOfferSelectionUi()
+        {
+            bool isDonation = selectedOfferId == "donation";
+            customAmountPanel.Visibility = isDonation ? Visibility.Visible : Visibility.Collapsed;
+            bool signedIn = client.GetCachedSession() != null;
+            submitChoiceBtn.Content = !isDonation && !signedIn
+                ? "Sign in to continue"
+                : "Continue / Record Support";
+        }
+
+        foreach (var kv in radios)
+        {
+            kv.Value.Checked += (_, _) =>
+            {
+                selectedOfferId = kv.Key;
+                UpdateOfferSelectionUi();
+            };
+        }
+        _accountRefreshCallbacks.Add(UpdateOfferSelectionUi);
+        UpdateOfferSelectionUi();
+
         submitChoiceBtn.Click += async (_, _) =>
         {
-            if (offerSelect.SelectedItem is not SupportOffer chosen) return;
+            var chosen = SupportCatalog.Offers.FirstOrDefault(o => string.Equals(o.Id, selectedOfferId, StringComparison.OrdinalIgnoreCase));
+            if (chosen == null) return;
+            if (chosen.Id != "donation" && client.GetCachedSession() == null)
+            {
+                expandEmailSignIn();
+                return;
+            }
             long customCents = 0;
             if (chosen.Id == "donation")
             {
                 if (!decimal.TryParse(amountBox.Text.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out decimal dollars) || dollars <= 0)
                 {
-                    resultLine.Text = "Enter a positive USD amount such as 5.00 or 20.00.";
+                    resultLine.Text = "Enter a positive USD amount such as 3.00, 5.00, or 20.00.";
                     return;
                 }
                 customCents = (long)Math.Round(dollars * 100m);
@@ -1134,55 +1383,179 @@ public sealed class CommunityWindow : Window
             }
         };
 
-        var box = Surface(new StackPanel
+        var previewNotice = MutedLine(
+            "Preview mode — online checkout is not live yet, so no real payment is charged.",
+            size: 12, bottom: 0);
+        previewNotice.Margin = new Thickness(0, 6, 0, 0);
+
+        var bodyStack = new StackPanel
         {
             Children =
             {
-                Heading("Select license or donation", 15, bottom: 4),
-                MutedLine("Sign in before selecting Supporter or Insider. Custom donations work without login as User#XXXXX.", size: 12.5, bottom: 8),
-                offerSelect,
+                Heading("Support & Donations", 15.5, bottom: 4),
+                MutedLine("Each tier grants a unique badge on Community Rankings. Supporter and Insider are independent lifetime tiers.", size: 12.5, bottom: 10),
+                lifetimeGrid,
+                donationCard,
+                MutedLine("Selected support option", size: 12, bottom: 4, semiBold: true),
+                radioPanel,
                 customAmountPanel,
-                MutedLine("Optional message or requested language (max 200 chars)", size: 12, bottom: 4),
+                MutedLine("Optional note or requested language (max 200 chars)", size: 12, bottom: 4),
                 noteBox,
                 new WrapPanel { Children = { submitChoiceBtn } },
-                resultLine
+                resultLine,
+                previewNotice
             }
-        }, tinted: false);
+        };
+
+        if (client.ManualRequestPreview)
+        {
+            var expander = new Expander
+            {
+                Header = "Developer-assisted request (staging preview)",
+                Margin = new Thickness(0, 10, 0, 0),
+                Content = ManualRequestForm(client)
+            };
+            ApplyStyle(expander, "CommunityExpander");
+            bodyStack.Children.Add(expander);
+        }
+
+        var box = Surface(bodyStack, tinted: false);
         box.Margin = new Thickness(0, 0, 0, 12);
         return box;
     }
 
-    private static Border LifetimeOfferCard(SupportOffer offer)
+    private UIElement UpdateChannelCard(CommunityClient client)
     {
-        var title = Heading(offer.Title, 15.5, bottom: 4);
-        var price = Heading(offer.Price, 22, bottom: 2);
-        price.Foreground = PodiumBrush(offer.Id == "insider" ? "#3B82F6" : "#10B981", SystemColors.WindowTextBrush);
-        var subtitle = MutedLine("Voluntary · One-time", size: 12, bottom: 8);
-        var description = Line(offer.Description, size: 13, bottom: 0);
-        description.Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush);
+        var settings = AppSettings.Load();
+        var channelOptions = new List<(string Key, string Label)>
+        {
+            ("stable", "Stable (Recommended — public releases)"),
+            ("beta", "Beta (Early builds — Lifetime Insider US$100)")
+        };
 
-        var card = Surface(new StackPanel { Children = { title, price, subtitle, description } }, tinted: false);
+        var channelCombo = new ComboBox
+        {
+            ItemsSource = channelOptions.Select(o => o.Label).ToArray(),
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        ApplyStyle(channelCombo, "CommunityComboBox");
+        int initialIdx = channelOptions.FindIndex(o => string.Equals(o.Key, settings.UpdateChannel, StringComparison.OrdinalIgnoreCase));
+        channelCombo.SelectedIndex = initialIdx >= 0 ? initialIdx : 0;
+        var channelHint = MutedLine("", size: 12, bottom: 0);
+
+        void RefreshChannelHint()
+        {
+            var session = client.GetCachedSession();
+            string ch = channelOptions[Math.Max(0, channelCombo.SelectedIndex)].Key;
+            channelHint.Text = ch switch
+            {
+                "beta" => session?.BetaAccessUnlocked == true
+                    ? "Beta channel unlocked on your Insider account."
+                    : "Locked until a US$100 Lifetime Insider tier is verified. Use Stable unless testing Beta.",
+                _ => "Stable channel receives verified public releases."
+            };
+        }
+
+        _accountRefreshCallbacks.Add(RefreshChannelHint);
+        RefreshChannelHint();
+
+        channelCombo.SelectionChanged += (_, _) =>
+        {
+            string selectedKey = channelOptions[Math.Max(0, channelCombo.SelectedIndex)].Key;
+            var current = AppSettings.Load();
+            if (selectedKey == "beta" && client.GetCachedSession()?.BetaAccessUnlocked != true)
+            {
+                if (!string.Equals(current.UpdateChannel, "stable", StringComparison.OrdinalIgnoreCase))
+                {
+                    current.UpdateChannel = "stable";
+                    current.Save();
+                }
+            }
+            else
+            {
+                current.UpdateChannel = selectedKey;
+                current.Save();
+            }
+            RefreshChannelHint();
+        };
+
+        var card = Surface(new StackPanel
+        {
+            Children =
+            {
+                Heading("App Update Channel", 15, bottom: 4),
+                channelCombo,
+                channelHint
+            }
+        }, tinted: false);
         card.Margin = new Thickness(0);
         return card;
     }
 
-    private static Border DonationCard(SupportOffer offer)
+    private Border LifetimeOfferCard(SupportOffer offer, Action onSelect)
+    {
+        var title = Heading(offer.Title, 15, bottom: 4);
+        var price = Heading(offer.Price, 21, bottom: 2);
+        price.Foreground = PodiumBrush(offer.Id == "insider" ? "#C084FC" : "#34D399", SystemColors.WindowTextBrush);
+        var subtitle = MutedLine("Voluntary · One-time", size: 11.5, bottom: 6);
+        var badgeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        if (CommunityBadge.ForOffer(offer.Id) is { } badge)
+            badgeRow.Children.Add(CommunityBadgeVisual.CreateCompactOfferBadge(badge));
+        var description = Line(offer.Description, size: 12.5, bottom: 8);
+        description.Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush);
+        var selectBtn = ActionButton(offer.Id == "insider" ? "Select Insider" : "Select Supporter", primary: false, bottomMargin: 0, rightMargin: 0);
+        selectBtn.Click += (_, _) => onSelect();
+
+        var card = new Border
+        {
+            Background = PodiumBrush("#14151C", SystemColors.WindowBrush),
+            BorderBrush = PodiumBrush("#2D2E3D", SystemColors.WindowTextBrush),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14),
+            Margin = new Thickness(0),
+            Child = new StackPanel { Children = { title, price, subtitle, badgeRow, description, selectBtn } }
+        };
+        return card;
+    }
+
+    private Border DonationCard(SupportOffer offer, Action onSelect)
     {
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var price = Heading(offer.Price, 14.5, bottom: 0);
-        price.Foreground = PodiumBrush("#E9DAFF", SystemColors.WindowTextBrush);
-        price.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(price, Dock.Right);
-        header.Children.Add(price);
-        var title = Heading(offer.Title, 15.5, bottom: 0);
-        title.VerticalAlignment = VerticalAlignment.Center;
-        header.Children.Add(title);
+        var selectBtn = ActionButton("Select Donation", primary: false, bottomMargin: 0, rightMargin: 0);
+        selectBtn.Click += (_, _) => onSelect();
+        DockPanel.SetDock(selectBtn, Dock.Right);
+        header.Children.Add(selectBtn);
 
-        var description = Line(offer.Description, size: 13, bottom: 0);
+        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        titleStack.Children.Add(Heading($"{offer.Title} · Any US$ Amount", 15, bottom: 2));
+        header.Children.Add(titleStack);
+
+        var badgeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        if (CommunityBadge.ForOffer(offer.Id) is { } badge)
+            badgeRow.Children.Add(CommunityBadgeVisual.CreateCompactOfferBadge(badge));
+        var description = Line(offer.Description, size: 12.5, bottom: 0);
         description.Foreground = PodiumBrush("#D4D4DE", SystemColors.WindowTextBrush);
-        var card = Surface(new StackPanel { Children = { header, description } }, tinted: false);
-        card.Margin = new Thickness(0, 0, 0, 12);
+        var card = new Border
+        {
+            Background = PodiumBrush("#14151C", SystemColors.WindowBrush),
+            BorderBrush = PodiumBrush("#2D2E3D", SystemColors.WindowTextBrush),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14),
+            Margin = new Thickness(0, 0, 0, 12),
+            Child = new StackPanel { Children = { header, badgeRow, description } }
+        };
         return card;
+    }
+
+    private static FrameworkElement BadgeGuideCard(CommunityClient client, TimeSpan localUsage)
+    {
+        var activeProfile = ProfileManager.Instance.GetActiveProfile();
+        long activeSeconds = Math.Max((long)Math.Floor(localUsage.TotalSeconds), activeProfile?.TotalAudioSeconds ?? 0);
+        var unlocked = CommunityBadgeVisual.ForLocalProfile(client, activeSeconds)
+            .Select(b => b.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return CommunityBadgeVisual.Collection(activeSeconds, unlocked);
     }
 
     private UIElement ManualRequestForm(CommunityClient client)

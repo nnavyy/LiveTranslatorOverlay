@@ -10,7 +10,7 @@ namespace LiveTranslatorMac;
 
 internal static class Program
 {
-    internal static string DisplayVersion => $"v{typeof(Program).Assembly.GetName().Version!.ToString(3)}";
+    internal static string DisplayVersion => LiveTranslatorOverlay.Core.Update.AppVersion.DisplayString;
     internal static bool UiSmokeTest { get; private set; }
     internal static bool WindowOpened { get; set; }
     [STAThread]

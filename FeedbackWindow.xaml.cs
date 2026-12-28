@@ -6,10 +6,13 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using LiveTranslatorOverlay.Core;
+using LiveTranslatorOverlay.Core.Auth;
 using LiveTranslatorOverlay.Core.Feedback;
 using LiveTranslatorOverlay.Core.Localization;
+using LiveTranslatorOverlay.Core.Profiles;
 using LiveTranslatorOverlay.Core.Update;
 
 namespace LiveTranslatorOverlay;
@@ -25,9 +28,24 @@ public partial class FeedbackWindow : Window
     public FeedbackWindow()
     {
         InitializeComponent();
-        if (LiveTranslatorOverlay.Core.AppBranding.LoadWindowIcon() is { } icon) Icon = icon;
-        SmoothScrollBehavior.Attach(SubmitScrollViewer);
-        SmoothScrollBehavior.Attach(HistoryScrollViewer);
+        Icon = UiAssets.AppIcon;
+        UiAssets.ApplyAccentColor(Resources, ProfileManager.Instance.GetActiveProfile().AccentColorHex);
+
+        var session = GoogleAuthService.Instance.CurrentSession;
+        if (session != null && !string.IsNullOrWhiteSpace(session.Email) && string.IsNullOrWhiteSpace(TxtContact.Text))
+        {
+            TxtContact.Text = session.Email;
+        }
+
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                Close();
+                e.Handled = true;
+            }
+        };
+
         ApplyLocalization();
         EventHandler onLanguageChanged = (s, e) => Dispatcher.Invoke(ApplyLocalization);
         LocalizationManager.Instance.LanguageChanged += onLanguageChanged;
@@ -54,6 +72,7 @@ public partial class FeedbackWindow : Window
         if (LblContact != null) LblContact.Text = loc.Get("FeedbackContact");
         if (LblSubject != null) LblSubject.Text = loc.Get("FeedbackSubject");
         if (LblMessage != null) LblMessage.Text = loc.Get("FeedbackMessage");
+        if (TxtIncludeIntegrity != null) TxtIncludeIntegrity.Text = loc.Get("FeedbackIncludeIntegrity");
         if (BtnSend != null) BtnSend.Content = loc.Get("FeedbackSend");
         if (BtnMailto != null) BtnMailto.Content = loc.Get("FeedbackMailto");
         if (BtnClose != null) BtnClose.Content = loc.Get("FeedbackClose");
@@ -90,11 +109,11 @@ public partial class FeedbackWindow : Window
         GridSubmit.Visibility = Visibility.Visible;
         GridHistory.Visibility = Visibility.Collapsed;
 
-        BtnTabSubmit.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#007ACC"));
+        BtnTabSubmit.BorderBrush = (Brush)FindResource("AccentBrush");
         BtnTabSubmit.Foreground = Brushes.White;
 
         BtnTabHistory.BorderBrush = Brushes.Transparent;
-        BtnTabHistory.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#888888"));
+        BtnTabHistory.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#8B8C98"));
 
         BtnSend.Visibility = Visibility.Visible;
         BtnMailto.Visibility = Visibility.Visible;
@@ -108,11 +127,11 @@ public partial class FeedbackWindow : Window
         GridSubmit.Visibility = Visibility.Collapsed;
         GridHistory.Visibility = Visibility.Visible;
 
-        BtnTabHistory.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#007ACC"));
+        BtnTabHistory.BorderBrush = (Brush)FindResource("AccentBrush");
         BtnTabHistory.Foreground = Brushes.White;
 
         BtnTabSubmit.BorderBrush = Brushes.Transparent;
-        BtnTabSubmit.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#888888"));
+        BtnTabSubmit.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#8B8C98"));
 
         BtnSend.Visibility = Visibility.Collapsed;
         BtnMailto.Visibility = Visibility.Collapsed;
@@ -327,6 +346,7 @@ public partial class FeedbackWindow : Window
         }
 
         BtnSend.IsEnabled = false;
+        bool includeIntegrity = ChkIncludeIntegrity.IsChecked == true;
         _lastStatusKey = "FeedbackSending";
         TxtStatus.Foreground = Brushes.LightSkyBlue;
         TxtStatus.Text = loc.Get("FeedbackSending");
@@ -368,6 +388,8 @@ public partial class FeedbackWindow : Window
             {
                 payload["_replyto"] = contact;
             }
+            if (includeIntegrity)
+                payload["App file integrity"] = await InstallationIntegrity.CheckAsync();
 
             using var request = new HttpRequestMessage(HttpMethod.Post, FormSubmitEndpoint)
             {
@@ -388,6 +410,7 @@ public partial class FeedbackWindow : Window
                 TxtStatus.Text = loc.Get("FeedbackSuccess");
                 TxtSubject.Text = "";
                 TxtMessage.Text = "";
+                ChkIncludeIntegrity.IsChecked = false;
                 BtnSend.IsEnabled = true;
                 UpdateTabCounts();
             }
@@ -413,7 +436,7 @@ public partial class FeedbackWindow : Window
         }
     }
 
-    private void BtnMailto_Click(object sender, RoutedEventArgs e)
+    private async void BtnMailto_Click(object sender, RoutedEventArgs e)
     {
         var loc = LocalizationManager.Instance;
         string user = Environment.UserName;
@@ -423,6 +446,14 @@ public partial class FeedbackWindow : Window
         string subject = TxtSubject.Text?.Trim() ?? "";
         string message = TxtMessage.Text?.Trim() ?? "";
         string contact = TxtContact.Text?.Trim() ?? "";
+        string integrity = "";
+        if (ChkIncludeIntegrity.IsChecked == true)
+        {
+            BtnMailto.IsEnabled = false;
+            try { integrity = $"\nApp file integrity:\n{await InstallationIntegrity.CheckAsync()}\n"; }
+            finally { BtnMailto.IsEnabled = true; }
+            if (!IsLoaded) return;
+        }
 
         var record = FeedbackHistoryManager.AddRecord(type, subject, message, contact, AppVersion.DisplayString, "ComposerOpened");
         UpdateTabCounts();
@@ -441,6 +472,7 @@ public partial class FeedbackWindow : Window
             $"OS: {Environment.OSVersion} ({(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")})\n" +
             $".NET: {Environment.Version}\n" +
             $"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
+            integrity +
             $"========================================"
         );
         string mailtoUrl = $"mailto:{TargetEmail}?subject={mailtoSubject}&body={mailtoBody}";

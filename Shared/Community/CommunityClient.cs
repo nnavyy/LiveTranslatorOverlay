@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LiveTranslatorOverlay.Core.Auth;
+using LiveTranslatorOverlay.Core.Profiles;
 using LiveTranslatorOverlay.Core.Security;
 
 namespace LiveTranslatorOverlay.Core;
@@ -109,15 +111,23 @@ public sealed class CommunityClient
         CancellationToken token)
     {
         var session = AccountSessionStore.Load(_dataDirectory);
-        if (session == null)
-            return new(false, "Sign in on the Support tab before saving a public ranking profile.");
+        var googleSession = GoogleAccountSession.Load(_dataDirectory);
+        if (session == null && googleSession == null)
+            return new(false, "Sign in with Google or on the Support tab before saving a public ranking profile.");
 
         string clean = (nickname ?? "").Trim();
         if (clean.Length is < 3 or > 24)
             return new(false, "Choose a nickname between 3 and 24 characters.");
 
         var localProfile = new UserProfileState(clean, syncUsage, publicUsage, publicSupport, showMedals, DateTimeOffset.UtcNow);
-        if (!HasOnlineAccountService || session.IsLocalStaging || string.IsNullOrWhiteSpace(session.AccessToken) || session.AccessToken == "local-staging-session")
+        if (session == null && googleSession != null)
+        {
+            UserProfileStore.Save(_dataDirectory, localProfile);
+            string accountLabel = string.IsNullOrWhiteSpace(googleSession.Email) ? googleSession.DisplayName : googleSession.Email;
+            return new(true, $"Ranking profile saved locally ({clean}) for Google account {accountLabel}. Sign in via email OTP on the Support tab to publish to global rankings.", null);
+        }
+
+        if (!HasOnlineAccountService || session!.IsLocalStaging || string.IsNullOrWhiteSpace(session.AccessToken) || session.AccessToken == "local-staging-session")
         {
             UserProfileStore.Save(_dataDirectory, localProfile);
             return new(true, $"Profile saved locally ({clean}). Connect a community server to publish to live rankings.", session);
@@ -186,39 +196,193 @@ public sealed class CommunityClient
         return UserProfileStore.Load(_dataDirectory);
     }
 
+    public async Task<bool> SubmitUsageSegmentAsync(
+        Guid segmentId,
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset endedAtUtc,
+        CancellationToken token = default)
+    {
+        if (_rpcBase == null || segmentId == Guid.Empty)
+            return false;
+
+        TimeSpan span = endedAtUtc - startedAtUtc;
+        if (span <= TimeSpan.Zero || span > TimeSpan.FromSeconds(20))
+            return false;
+
+        var session = AccountSessionStore.Load(_dataDirectory);
+        if (session == null || session.IsLocalStaging || string.IsNullOrWhiteSpace(session.AccessToken) || session.AccessToken == "local-staging-session")
+            return false;
+
+        var cachedProfile = UserProfileStore.Load(_dataDirectory);
+        if (cachedProfile is { SyncUsage: false })
+            return false;
+
+        try
+        {
+            var hw = GetDeviceIdentity();
+            using var response = await PostPurchaseAsync(
+                new Uri(_rpcBase, "lt_submit_usage_segment"),
+                new
+                {
+                    p_segment_id = segmentId,
+                    p_started_at = startedAtUtc.ToUniversalTime(),
+                    p_ended_at = endedAtUtc.ToUniversalTime(),
+                    p_hwid_hash = hw.FingerprintHash
+                },
+                session.AccessToken,
+                token).ConfigureAwait(false);
+
+            return response?.IsSuccessStatusCode == true;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or JsonException ||
+                                      error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     public CommunityPage BuildLocalPreviewPage(CommunityBoard board, TimeSpan localUsage, string search = "")
     {
         var session = AccountSessionStore.Load(_dataDirectory);
-        var profile = UserProfileStore.Load(_dataDirectory);
+        var profileState = UserProfileStore.Load(_dataDirectory);
+        var googleSession = GoogleAccountSession.Load(_dataDirectory);
         var hw = GetDeviceIdentity();
         var guestDonations = GuestDonationLedgerStore.Load(_dataDirectory);
 
-        string displayName = !string.IsNullOrWhiteSpace(profile?.Nickname)
-            ? profile.Nickname
-            : session?.DisplayName ?? hw.GuestDisplayTag;
+        string fallbackDisplayName = !string.IsNullOrWhiteSpace(profileState?.Nickname)
+            ? profileState.Nickname
+            : !string.IsNullOrWhiteSpace(session?.DisplayName)
+                ? session.DisplayName
+                : !string.IsNullOrWhiteSpace(googleSession?.DisplayName)
+                    ? googleSession.DisplayName
+                    : hw.GuestDisplayTag;
 
-        long score = board == CommunityBoard.Supporters
-            ? (session?.TotalDonatedCents ?? 0) + (guestDonations?.TotalDonatedCents ?? 0)
-            : Math.Max(0, (long)Math.Floor(localUsage.TotalSeconds));
+        bool showMedals = profileState?.ShowMedals ?? true;
+        long totalSupportCents = (session?.TotalDonatedCents ?? 0) + (guestDonations?.TotalDonatedCents ?? 0);
+        bool hasDonationEntry = (guestDonations?.TotalDonatedCents ?? 0) > 0 ||
+                                session?.History?.Any(h => string.Equals(h.OfferId, "donation", StringComparison.OrdinalIgnoreCase) && h.Cents > 0) == true;
+        long? supportCents = totalSupportCents > 0 ? totalSupportCents : null;
+        string q = (search ?? "").Trim();
 
-        if (score <= 0)
+        if (board == CommunityBoard.Supporters)
+        {
+            if (totalSupportCents <= 0)
+                return new(false, [], "No local usage or contributions recorded on this device yet.");
+
+            string[] supporterMedals = showMedals
+                ? CommunityBadge.ResolveIds(
+                    session?.ActiveTier,
+                    totalSupportCents,
+                    hasDonationEntry,
+                    Math.Max(0, (long)Math.Floor(localUsage.TotalSeconds)),
+                    isTopTranslator: false)
+                : [];
+            var supporterEntry = new CommunityRank(1, fallbackDisplayName, totalSupportCents, supporterMedals, supportCents);
+            var filteredSupport = string.IsNullOrEmpty(q) || supporterEntry.Nickname.Contains(q, StringComparison.OrdinalIgnoreCase)
+                ? new[] { supporterEntry }
+                : [];
+            return new(true, filteredSupport, filteredSupport.Length == 0 ? "No local entries match that search." : "Showing local device standings (connect community.json for global rankings).");
+        }
+
+        long deviceUsageFloor = Math.Max(0, (long)Math.Floor(localUsage.TotalSeconds));
+        var store = TryLoadLocalProfileStore();
+        if (store?.Profiles is { Count: > 0 })
+        {
+            string currentMonthUtc = DateTimeOffset.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            long topLifetimeSeconds = store.Profiles.Max(pr =>
+            {
+                bool active = string.Equals(pr.Id, store.ActiveProfileId, StringComparison.OrdinalIgnoreCase);
+                return active ? Math.Max(pr.TotalAudioSeconds, deviceUsageFloor) : Math.Max(0, pr.TotalAudioSeconds);
+            });
+            var rawCandidates = new List<(string Nickname, long Score, bool IsActive, long LifetimeSeconds, long? Support)>();
+
+            foreach (var p in store.Profiles)
+            {
+                bool isActive = string.Equals(p.Id, store.ActiveProfileId, StringComparison.OrdinalIgnoreCase);
+                long lifetimeSeconds = isActive
+                    ? Math.Max(Math.Max(0, p.TotalAudioSeconds), deviceUsageFloor)
+                    : Math.Max(0, p.TotalAudioSeconds);
+                long profileSeconds = board == CommunityBoard.ThisMonth
+                    ? (string.Equals(p.UsageMonthUtc, currentMonthUtc, StringComparison.Ordinal) ? Math.Max(0, p.MonthlyAudioSeconds) : 0)
+                    : lifetimeSeconds;
+
+                if (isActive && profileSeconds < deviceUsageFloor)
+                    profileSeconds = deviceUsageFloor;
+
+                if (profileSeconds <= 0)
+                    continue;
+
+                string nickname = isActive && !string.IsNullOrWhiteSpace(profileState?.Nickname)
+                    ? profileState.Nickname
+                    : !string.IsNullOrWhiteSpace(p.Name)
+                        ? p.Name
+                        : fallbackDisplayName;
+
+                long? entrySupport = isActive ? supportCents : null;
+                rawCandidates.Add((nickname, profileSeconds, isActive, lifetimeSeconds, entrySupport));
+            }
+
+            if (rawCandidates.Count > 0)
+            {
+                var ordered = rawCandidates
+                    .OrderByDescending(item => item.Score)
+                    .ThenBy(item => item.Nickname, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var ranked = new List<CommunityRank>(ordered.Count);
+                int currentRank = 1;
+                for (int i = 0; i < ordered.Count; i++)
+                {
+                    if (i > 0 && ordered[i].Score < ordered[i - 1].Score)
+                        currentRank = i + 1;
+                    var row = ordered[i];
+                    bool isTop = topLifetimeSeconds > 0 && row.LifetimeSeconds >= topLifetimeSeconds;
+                    string[] medals = row.IsActive && !showMedals
+                        ? []
+                        : CommunityBadge.ResolveIds(
+                            row.IsActive ? session?.ActiveTier : null,
+                            row.IsActive ? totalSupportCents : 0,
+                            row.IsActive && hasDonationEntry,
+                            row.LifetimeSeconds,
+                            isTop);
+                    ranked.Add(new CommunityRank(currentRank, row.Nickname, row.Score, medals, row.Support));
+                }
+
+                var filtered = string.IsNullOrEmpty(q)
+                    ? ranked.ToArray()
+                    : ranked.Where(r => r.Nickname.Contains(q, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+                return new(true, filtered, filtered.Length == 0
+                    ? "No local entries match that search."
+                    : "Showing local profile & device standings (connect community.json for global rankings).");
+            }
+        }
+
+        if (deviceUsageFloor <= 0)
             return new(false, [], "No local usage or contributions recorded on this device yet.");
 
-        string[]? medals = session?.ActiveTier switch
-        {
-            "insider" => ["Insider"],
-            "supporter" => ["Supporter"],
-            _ => null
-        };
-        long? supportCents = (session?.TotalDonatedCents ?? 0) + (guestDonations?.TotalDonatedCents ?? 0);
-        if (supportCents == 0) supportCents = null;
-
-        var entry = new CommunityRank(1, displayName, score, medals, supportCents);
-        string q = (search ?? "").Trim();
-        var filtered = string.IsNullOrEmpty(q) || entry.Nickname.Contains(q, StringComparison.OrdinalIgnoreCase)
-            ? new[] { entry }
+        string[] singleMedals = showMedals
+            ? CommunityBadge.ResolveIds(session?.ActiveTier, totalSupportCents, hasDonationEntry, deviceUsageFloor, isTopTranslator: true)
             : [];
-        return new(true, filtered, filtered.Length == 0 ? "No local entries match that search." : "Showing local device standings (connect community.json for global rankings).");
+        var singleEntry = new CommunityRank(1, fallbackDisplayName, deviceUsageFloor, singleMedals, supportCents);
+        var singleFiltered = string.IsNullOrEmpty(q) || singleEntry.Nickname.Contains(q, StringComparison.OrdinalIgnoreCase)
+            ? new[] { singleEntry }
+            : [];
+        return new(true, singleFiltered, singleFiltered.Length == 0 ? "No local entries match that search." : "Showing local device standings (connect community.json for global rankings).");
+    }
+
+    private ProfileStoreData? TryLoadLocalProfileStore()
+    {
+        try
+        {
+            string profilesPath = Path.Combine(_dataDirectory, "profiles.json");
+            if (!File.Exists(profilesPath)) return null;
+            return JsonSerializer.Deserialize<ProfileStoreData>(File.ReadAllText(profilesPath), Json);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
     }
 
     public void SignOut() => AccountSessionStore.Clear(_dataDirectory);
@@ -231,7 +395,7 @@ public sealed class CommunityClient
 
         if (_authBase == null)
         {
-            return new(true, $"Local staging login active (production OTPs send from {ProjectDomainConfig.NoReplyAddress}). Enter any 6 digits (e.g. 123456) to sign in for Community Rankings and lifetime support tiers.");
+            return new(true, "Preview mode: enter any 6 digits (for example 123456) to sign in locally and test rankings and lifetime tiers.");
         }
 
         using var response = await PostPurchaseAsync(new Uri(_authBase, "otp"), new { email, create_user = true }, null, token).ConfigureAwait(false);
@@ -325,7 +489,7 @@ public sealed class CommunityClient
 
             return new(
                 true,
-                $"Recorded {offer.Title} ({AccountSessionStore.FormatUsd(cents)}) in staging ledger [{entryId}]. No real payment was charged. {SupportCatalog.SoloDeveloperNote}",
+                $"Preview recorded: {offer.Title} ({AccountSessionStore.FormatUsd(cents)}). No real payment was charged. {SupportCatalog.SoloDeveloperNote}",
                 updated);
         }
 
@@ -396,7 +560,7 @@ public sealed class CommunityClient
         GuestDonationLedgerStore.RecordDonation(_dataDirectory, hw, localId, cents, "local-staging", "guest-tracked");
         return new(
             true,
-            $"Guest donation recorded ({AccountSessionStore.FormatUsd(cents)}) as {hw.GuestDisplayTag} [{localId}]. No login required · no real payment charged. {SupportCatalog.SoloDeveloperNote}");
+            $"Guest donation recorded ({AccountSessionStore.FormatUsd(cents)}) as {hw.GuestDisplayTag}. No login required and no real payment charged. {SupportCatalog.SoloDeveloperNote}");
     }
 
     private async Task<AccountSessionState?> TryFetchRemoteAccountStateAsync(string email, string displayName, string accessToken, string hwHash, CancellationToken token)

@@ -92,6 +92,12 @@ Delivery:
 
 On Windows, the app can use the Windows display affinity setting WDA_EXCLUDEFROMCAPTURE. When it is on, the overlay and the app windows are hidden from screen recorders and screen sharing such as OBS Studio, Discord, Zoom and screenshot tools. This keeps your translations private during broadcasts and meetings.
 
+### Windows profiles and optional Google sign-in
+
+Windows stores your saved profiles, portraits and banner files in the local application data folder. Profile exports include the avatar settings and the text you entered. Check exported files before sharing them. The Community service does not receive your portrait layers or local banner photos.
+
+If you choose to sign in with Google, the app opens Google's account page and requests your basic profile information. The app can store a local copy of your Google photo and account details. A guest profile works without Google sign-in. When you save a profile with a configured Community account, the app can send your nickname and visibility choices to the Community service.
+
 ## 11. Your choices and your data
 
 - You can stop any feature at any time. Stopping Audio Translation or Screen OCR stops capture.
