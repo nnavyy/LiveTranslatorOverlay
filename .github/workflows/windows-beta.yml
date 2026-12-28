@@ -1,0 +1,70 @@
+name: Publish a verified Windows beta
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Build & Release run for an existing beta tag with a successful Windows job"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: windows-beta-${{ inputs.run_id }}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Verify the tagged build and its Windows checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          gh api "$api" > run.json
+          jq -e '.event == "push" and .path == ".github/workflows/release.yml"' run.json
+          tag=$(jq -r .head_branch run.json)
+          [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-ml-beta$ ]]
+          version="${BASH_REMATCH[1]}"
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          [[ "$commit" == "$(jq -r .head_sha run.json)" ]]
+          gh api "$api/jobs?filter=latest" | jq -e 'any(.jobs[]; .name == "windows" and .conclusion == "success" and any(.steps[]; .name == "Verify release tag matches application version" and .conclusion == "success"))'
+          gh api "$api/artifacts" | jq -e '[.artifacts[] | select(.name == "windows-release" and .expired == false)] | select(length == 1) | .[0]' > artifact.json
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+
+      - name: Verify the original artifact and extract only the installer and ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          id=$(jq -r .id artifact.json)
+          digest=$(jq -r .digest artifact.json)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > artifact.zip
+          echo "${digest#sha256:}  artifact.zip" | sha256sum --check
+          setup="LiveTranslatorOverlay-Setup-$VERSION.exe"
+          portable="LiveTranslatorOverlay-Windows-x64.zip"
+          unzip -p artifact.zip "$setup" > "$setup"
+          unzip -p artifact.zip "$portable" > "$portable"
+          test -s "$setup"
+          unzip -tq "$portable"
+          sha256sum "$setup" "$portable"
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/RELEASE_NOTES.md?ref=$COMMIT" > notes.md
+          grep -Fiq "v$VERSION beta" notes.md
+
+      - name: Publish a prerelease without changing the stable download
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "Live Translator Overlay v$VERSION Beta for Windows" --notes-file notes.md \
+            "LiveTranslatorOverlay-Setup-$VERSION.exe" LiveTranslatorOverlay-Windows-x64.zip

@@ -51,3 +51,9 @@ if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $package.sha256) { throw 'Un
 The [first tagged build](https://github.com/nnavyy/LiveTranslatorOverlay/actions/runs/52298040400) passed on Windows and Intel Mac. Signing the staged .NET runtime on Apple silicon failed with a timestamp mismatch in `libclrgc.dylib`. The [packaging script](../MacApp/package-macos.sh) retries that specific error on the staged copy and checks the replacement signature. Signing the bundle, strict verification and both native smoke tests remain mandatory.
 
 After a packaging repair, open **Actions → Build & Release → Run workflow** on `main` and enter the approved existing beta tag in `retry_beta_tag`. The workflow checks out that tag, takes the Mac packaging script from the selected workflow revision and checks the version against the tag. It publishes prereleases only after Windows and both Mac builds pass. Leave the field empty for a build without publication.
+
+## Publish Windows separately
+
+If the Mac runners are unavailable, a maintainer can publish a verified Windows beta independently. In **Actions → Publish a verified Windows beta → Run workflow**, select `main` and enter the run ID from the original beta tag push. For v1.1.7 the [tagged build](https://github.com/nnavyy/LiveTranslatorOverlay/actions/runs/52298040400) has run ID `52298040400`.
+
+The [workflow](../.github/workflows/windows-beta.yml) checks the tag, commit, Windows job, version check and artifact digest. It uses only the setup executable and portable archive from the tagged Windows job and publishes a prerelease. It leaves the stable feed unchanged. Mac packaging and launch tests continue separately.
