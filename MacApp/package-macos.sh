@@ -29,10 +29,28 @@ cat > "$app/Contents/Info.plist" <<EOF
 </dict></plist>
 EOF
 plutil -lint "$app/Contents/Info.plist"
+# Retry a timestamp error on a staged copy of a pre-signed runtime file.
+# A failed retry, signing error or verification failure stops the build.
+sign_preview_file() {
+    local binary="$1" error
+    if error=$(codesign --force --sign - --timestamp=none "$binary" 2>&1); then
+        return 0
+    fi
+    printf '%s\n' "$error" >&2
+    case "$error" in
+        *"timestamps differ by"*)
+            codesign --remove-signature "$binary"
+            codesign --sign - --timestamp=none "$binary"
+            codesign --verify --strict "$binary"
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 while IFS= read -r -d '' binary; do
     # The app host seals its bundle: sign managed assemblies/resources before it.
     if [[ "$binary" != "$app/Contents/MacOS/LiveTranslatorMac" ]]; then
-        codesign --force --sign - "$binary"
+        sign_preview_file "$binary"
     fi
 done < <(find "$app/Contents/MacOS" -type f -print0)
 codesign --force --sign - "$app/Contents/MacOS/LiveTranslatorMac"

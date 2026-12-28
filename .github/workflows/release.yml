@@ -9,6 +9,14 @@ on:
       - 'v*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      retry_beta_tag:
+        description: "Existing vX.Y.Z-ml-beta tag to rebuild with the current Mac packaging script. Leave blank for a build only."
+        required: false
+        type: string
+
+env:
+  RELEASE_REF: ${{ inputs.retry_beta_tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -21,6 +29,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.retry_beta_tag && format('refs/tags/{0}', inputs.retry_beta_tag) || github.sha }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -47,12 +57,13 @@ jobs:
         run: dotnet run --project tests/LocalCpuChecks/LocalCpuChecks.csproj -c Release --nologo
 
       - name: Verify release tag matches application version
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.retry_beta_tag != ''
         run: |
           [xml]$project = Get-Content LiveTranslatorOverlay.csproj
           $ver = $project.Project.PropertyGroup.Version
           $allowed = @("v$ver", "v$ver-ml", "v$ver-ml-beta")
-          if ($allowed -notcontains $env:GITHUB_REF_NAME) { throw "Release tag must be one of: $($allowed -join ', ')" }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:RELEASE_REF -cne "v$ver-ml-beta") { throw 'Only the matching beta tag can be retried.' }
+          if ($allowed -notcontains $env:RELEASE_REF) { throw "Release tag must be one of: $($allowed -join ', ')" }
 
       - name: Publish Release Build
         run: ./scripts/package-windows.ps1
@@ -87,13 +98,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             rid: osx-arm64
           - runner: macos-15-intel
             rid: osx-x64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.retry_beta_tag && format('refs/tags/{0}', inputs.retry_beta_tag) || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -105,6 +118,13 @@ jobs:
         run: |
           version=$(python3 -c 'import xml.etree.ElementTree as e; print(e.parse("MacApp/LiveTranslatorMac.csproj").findtext("PropertyGroup/Version"))')
           test "$RELEASE_TAG" = "v$version-mac-preview"
+      - name: Use the repaired packaging script with the tagged source
+        if: inputs.retry_beta_tag != ''
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:MacApp/package-macos.sh" > "$RUNNER_TEMP/package-macos.sh"
+          cp "$RUNNER_TEMP/package-macos.sh" MacApp/package-macos.sh
       - name: Build, package and smoke-test native Mac preview
         shell: bash
         run: bash MacApp/package-macos.sh '${{ matrix.rid }}' "$RUNNER_TEMP/mac-preview"
@@ -114,22 +134,28 @@ jobs:
           path: ${{ runner.temp }}/mac-preview/*.zip
 
   publish:
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && needs.mac-preview.result == 'success' && (needs.windows.result == 'success' || (endsWith(github.ref_name, '-mac-preview') && needs.windows.result == 'skipped')) }}
+    if: ${{ always() && (startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && inputs.retry_beta_tag != '')) && needs.mac-preview.result == 'success' && (needs.windows.result == 'success' || (endsWith(github.ref_name, '-mac-preview') && needs.windows.result == 'skipped')) }}
     needs: [windows, mac-preview]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.retry_beta_tag && format('refs/tags/{0}', inputs.retry_beta_tag) || github.sha }}
+      - name: Identify the checked-out release commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
       - name: Create versioned release
-        if: ${{ !endsWith(github.ref_name, '-mac-preview') }}
+        if: ${{ !endsWith(env.RELEASE_REF, '-mac-preview') }}
         uses: softprops/action-gh-release@v2
         with:
-          name: "Windows x64 — Live Translator Overlay ${{ github.ref_name }}"
+          tag_name: ${{ env.RELEASE_REF }}
+          name: "Windows x64 — Live Translator Overlay ${{ env.RELEASE_REF }}"
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-beta') }}
+          prerelease: ${{ contains(env.RELEASE_REF, '-beta') }}
           body_path: RELEASE_NOTES.md
           files: |
             release-assets/LiveTranslatorOverlay-Setup-*.exe
@@ -137,9 +163,9 @@ jobs:
       - name: Publish separate Mac developer preview
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ endsWith(github.ref_name, '-mac-preview') && github.ref_name || format('{0}-mac-preview', github.ref_name) }}
-          target_commitish: ${{ github.sha }}
-          name: "macOS — Apple Silicon & Intel developer preview ${{ github.ref_name }}"
+          tag_name: ${{ endsWith(env.RELEASE_REF, '-mac-preview') && env.RELEASE_REF || format('{0}-mac-preview', env.RELEASE_REF) }}
+          target_commitish: ${{ steps.source.outputs.sha }}
+          name: "macOS — Apple Silicon & Intel developer preview ${{ env.RELEASE_REF }}"
           prerelease: true
           make_latest: false
           body_path: MacApp/RELEASE_NOTES.md

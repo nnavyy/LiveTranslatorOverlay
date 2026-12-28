@@ -45,3 +45,9 @@ Invoke-WebRequest $package.url -OutFile $file
 if ((Get-Item $file).Length -ne $package.size) { throw 'Unexpected size' }
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $package.sha256) { throw 'Unexpected SHA-256' }
 ```
+
+## Retry a beta package
+
+The [first tagged build](https://github.com/nnavyy/LiveTranslatorOverlay/actions/runs/52298040400) passed on Windows and Intel Mac. Signing the staged .NET runtime on Apple silicon failed with a timestamp mismatch in `libclrgc.dylib`. The [packaging script](../MacApp/package-macos.sh) retries that specific error on the staged copy and checks the replacement signature. Signing the bundle, strict verification and both native smoke tests remain mandatory.
+
+After a packaging repair, open **Actions → Build & Release → Run workflow** on `main` and enter the approved existing beta tag in `retry_beta_tag`. The workflow checks out that tag, takes the Mac packaging script from the selected workflow revision and checks the version against the tag. It publishes prereleases only after Windows and both Mac builds pass. Leave the field empty for a build without publication.
