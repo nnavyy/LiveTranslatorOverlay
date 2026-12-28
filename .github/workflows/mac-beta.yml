@@ -1,0 +1,76 @@
+name: Publish a verified Mac beta
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Successful Build & Release run on main with both Mac previews"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: mac-beta-${{ inputs.run_id }}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Verify the build, both Mac jobs and the beta version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY"
+          run="$api/actions/runs/$RUN_ID"
+          gh api "$run" > run.json
+          jq -e '.event == "push" and .head_branch == "main" and .conclusion == "success" and .path == ".github/workflows/release.yml"' run.json
+          commit=$(jq -r .head_sha run.json)
+          gh api "$run/jobs?filter=latest&per_page=100" > jobs.json
+          gh api "$run/artifacts" > artifacts.json
+          for arch in arm64 x64; do
+            jq -e --arg suffix "osx-$arch)" 'any(.jobs[]; (.name | startswith("mac-preview (") and endswith($suffix)) and .conclusion == "success" and any(.steps[]; .name == "Build, package and smoke-test native Mac preview" and .conclusion == "success"))' jobs.json
+          done
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/MacApp/LiveTranslatorMac.csproj?ref=$commit" > Mac.csproj
+          version=$(python3 -c 'import xml.etree.ElementTree as et; print(et.parse("Mac.csproj").findtext("PropertyGroup/Version"))')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fq "<InformationalVersion>$version-beta</InformationalVersion>" Mac.csproj
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/MacApp/RELEASE_NOTES.md?ref=$commit" > notes.md
+          grep -Fiq "v$version beta" notes.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+
+      - name: Verify and extract the original app archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            jq -e --arg name "mac-preview-osx-$arch" '[.artifacts[] | select(.name == $name and .expired == false)] | select(length == 1) | .[0]' artifacts.json > artifact.json
+            id=$(jq -r .id artifact.json)
+            digest=$(jq -r .digest artifact.json)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > artifact.zip
+            echo "${digest#sha256:}  artifact.zip" | sha256sum --check
+            file="LiveTranslatorOverlay-Mac-preview-osx-$arch.zip"
+            unzip -p artifact.zip "$file" > "$file"
+            unzip -tq "$file"
+            unzip -p "$file" LiveTranslator.app/Contents/Info.plist | python3 -c 'import os, plistlib, sys; p = plistlib.loads(sys.stdin.buffer.read()); assert p["CFBundleShortVersionString"] == os.environ["VERSION"]'
+            unzip -p "$file" LiveTranslator.app/Contents/MacOS/LiveTranslatorMac > app-host
+            file app-host | grep -F "${arch/x64/x86_64}"
+            sha256sum "$file"
+          done
+
+      - name: Publish only the Mac prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION-ml-beta-mac-preview" --repo "$GITHUB_REPOSITORY" \
+            --target "$COMMIT" --prerelease --latest=false --notes-file notes.md \
+            --title "Live Translator Overlay v$VERSION Beta for Mac" LiveTranslatorOverlay-Mac-preview-osx-*.zip

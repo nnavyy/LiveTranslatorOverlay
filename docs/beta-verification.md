@@ -57,3 +57,9 @@ After a packaging repair, open **Actions → Build & Release → Run workflow** 
 If the Mac runners are unavailable, a maintainer can publish a verified Windows beta independently. In **Actions → Publish a verified Windows beta → Run workflow**, select `main` and enter the run ID from the original beta tag push. For v1.1.7 the [tagged build](https://github.com/nnavyy/LiveTranslatorOverlay/actions/runs/52298040400) has run ID `52298040400`.
 
 The [workflow](../.github/workflows/windows-beta.yml) checks the tag, commit, Windows job, version check and artifact digest. It uses only the setup executable and portable archive from the tagged Windows job and publishes a prerelease. It leaves the stable feed unchanged. Mac packaging and launch tests continue separately.
+
+## Publish the Mac beta independently
+
+Use **Actions → Publish a verified Mac beta → Run workflow** on `main`. Enter a successful push run ID from **Build & Release**. For v1.1.7 use [52311319903](https://github.com/nnavyy/LiveTranslatorOverlay/actions/runs/52311319903). Both native jobs must pass packaging and launch tests in that run.
+
+The [Mac publication workflow](../.github/workflows/mac-beta.yml) checks each artifact digest, tests the ZIP, and verifies the app version and processor architecture. It publishes the original two archives under a Mac prerelease tag at the tested commit. The Windows assets and stable updater stay unchanged.
