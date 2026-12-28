@@ -1,6 +1,6 @@
 # Community staging
 
-The Community window is available on Windows and Mac. It always shows the local audio total privately. Its online boards use the `lt_community_board` RPC. The app does not upload audio usage, register new accounts, or accept payments in this slice.
+The Community window on Windows and Mac shows your local audio total. The online boards use the `lt_community_board` RPC. The sections below describe successive versions of the optional backend. For the public beta downloads, see the [main README](../README.md).
 
 1. Apply `migrations/20261110152000_community_rankings.sql` to an isolated Supabase staging project. The migration keeps the board closed by default and grants anonymous clients access only to the consented board projection.
    Apply `migrations/20261111210000_public_profile_support.sql` to add verified net contributions to profiles that opted into public support. This uses the existing rankings RPC and keeps the amount private when that preference is off.
@@ -43,7 +43,7 @@ For an offline migration check, install `@electric-sql/pglite` in a scratch dire
 
 ## `v1.1.2`: Owner 1-by-1 Grants & Private Server-Gated Beta (`supabase/migrations/20261123210000_owner_grants_and_private_beta.sql`)
 
-Beta (`$100` Insider) and `dev` branches live only on the private repository (`private`), not on public `origin`. Approved Beta binaries are served through a private Supabase Storage bucket (`beta-releases`) + Edge Function (`supabase/functions/beta-release/index.ts`), never via public GitHub URLs.
+The [public Windows beta](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta) and [public Mac beta](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta-mac-preview) are free to download. The instructions below apply only to the separate private testing channel. That channel uses a private Supabase Storage bucket (`beta-releases`) and an [Edge Function](functions/beta-release/index.ts) to serve approved builds.
 
 1. Apply `migrations/20261123210000_owner_grants_and_private_beta.sql` and create a **private** Supabase Storage bucket named `beta-releases`.
 2. Deploy the Edge Function (`supabase functions deploy beta-release`).

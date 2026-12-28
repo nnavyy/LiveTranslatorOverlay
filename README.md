@@ -2,20 +2,24 @@
 
 Read translated captions over a video, game or call while it plays. Live Translator Overlay listens to your computer audio or microphone and shows the original speech alongside the translation. On Windows, you can also select an area of the screen to translate text in place.
 
-**[Download for Windows](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Setup-1.1.6.exe)** · [Mac preview](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.6-ml-mac-preview) · [Try the Windows beta](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta) · [Report a problem](https://github.com/nnavyy/LiveTranslatorOverlay/issues)
+## Download v1.1.7 Beta
 
-> [!IMPORTANT]
-> **v1.1.7 is an unfinished beta.** The source on `main` includes the new Windows profile editor. For everyday use, choose **v1.1.6**. The Windows stable updater will keep you on the stable channel.
+**This beta is unfinished.** Both platforms are open for testing. For everyday use on Windows, choose the [stable v1.1.6 installer](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Setup-1.1.6.exe) or [portable ZIP](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Windows-x64.zip).
+
+| Your computer | Beta download | How to start |
+| --- | --- | --- |
+| Windows 10 or 11, 64-bit | **[Windows installer](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.7-ml-beta/LiveTranslatorOverlay-Setup-1.1.7.exe)** | Run the installer, then open Live Translator Overlay. |
+| Windows 10 or 11, 64-bit | [Windows portable ZIP](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.7-ml-beta/LiveTranslatorOverlay-Windows-x64.zip) | Extract the whole folder and run `LiveTranslatorOverlay.exe`. |
+| macOS 14 or later, Apple silicon | **[Mac ZIP for M-series chips](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.7-ml-beta-mac-preview/LiveTranslatorOverlay-Mac-preview-osx-arm64.zip)** | Extract the ZIP and move `LiveTranslator.app` to Applications. |
+| macOS 14 or later, Intel | **[Mac ZIP for Intel](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.7-ml-beta-mac-preview/LiveTranslatorOverlay-Mac-preview-osx-x64.zip)** | Extract the ZIP and move `LiveTranslator.app` to Applications. |
+
+On a Mac, open **Apple menu → About This Mac** to check your chip or processor. The Mac beta is ad hoc signed. Apple has not notarized it, so macOS may block the first launch. Read the [Mac installation guide](MacApp/INSTALL.md) before opening the app.
+
+GitHub marks v1.1.6 as **Latest** because v1.1.7 is a prerelease. The Windows updater stays on the stable channel.
+
+[Windows beta notes](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta) · [Mac beta notes](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta-mac-preview) · [Report a problem](https://github.com/nnavyy/LiveTranslatorOverlay/issues)
 
 ![Selecting an area on Windows to translate a Russian sentence into English](docs/media/screen-translation.gif)
-
-## Choose a download
-
-| Your computer | Download | What to open |
-| --- | --- | --- |
-| Windows 10 or 11, 64-bit | [v1.1.6 installer](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Setup-1.1.6.exe) | Run the setup wizard, then open Live Translator Overlay. |
-| Windows, portable | [v1.1.6 ZIP](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Windows-x64.zip) | Extract the whole folder, then run `LiveTranslatorOverlay.exe`. |
-| macOS 14 or later | [Apple silicon](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml-mac-preview/LiveTranslatorOverlay-Mac-preview-osx-arm64.zip) · [Intel](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml-mac-preview/LiveTranslatorOverlay-Mac-preview-osx-x64.zip) | Read the [Mac installation notes](MacApp/INSTALL.md). The preview is ad hoc signed and has not been notarized by Apple. |
 
 ## Translate your first clip
 
@@ -28,7 +32,7 @@ Local speech recognition works without an API key. It uses the CPU or a supporte
 
 ## Try the Windows profile beta
 
-[Download v1.1.7 beta](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta) to try the new editor. The beta is public and optional. The portable ZIP lets you keep a separate executable. Windows builds share local settings, so back up `%LOCALAPPDATA%\LiveTranslatorOverlay` before testing.
+The portable ZIP lets you keep a separate executable. Both Windows downloads share settings with the stable app. Back up `%LOCALAPPDATA%\LiveTranslatorOverlay` before testing.
 
 Open **Profile → Edit profile → Avatar**. Choose a starter, then change the expression, hat, glasses or outfit. Pick separate colors for the fur, headwear and clothes. Select **Save changes** to keep the result.
 
@@ -53,4 +57,4 @@ To run the Windows checks, use the commands in the [beta verification guide](doc
 
 The source is available under the [MIT License](LICENSE). For more detail, see the [speech benchmarks](research/speech/paper/continuous-dual-model-benchmark-v116.json), [app terms](APP_LICENSE.md), [privacy notice](PRIVACY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Mac release notes](MacApp/RELEASE_NOTES.md) · [Windows history](docs/release-history.md) · [Mac history](docs/mac-release-history.md)
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Repository review](docs/reviews/2026-12-28-repository.md) · [Windows history](docs/release-history.md) · [Mac history](docs/mac-release-history.md)

@@ -29,7 +29,20 @@ The [regression checks](../tests/RegressionChecks/Program.cs) compare the assemb
 
 The [editor checks](../tests/LocalCpuChecks/DevProfileChecks.cs) cover mixing layers, changing colors, undo, photo switching, saving and reopening, and a JSON round trip. [Screenshots](avatars.md) show the editor with a sample profile. Account tests use fixtures. They do not perform live Google sign-in or update public rankings.
 
-Check the [GitHub Actions runs](https://github.com/nnavyy/LiveTranslatorOverlay/actions) for Windows packaging and the native Mac preview smoke tests. The Mac jobs run `bash MacApp/package-macos.sh` once for each processor architecture.
+## Published beta packages
+
+The [Windows release](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta) and [Mac release](https://github.com/nnavyy/LiveTranslatorOverlay/releases/tag/v1.1.7-ml-beta-mac-preview) went public on December 28, 2026 (UTC). Both are prereleases. GitHub's [Latest endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) excludes prereleases, so it still points to the November 24 stable release.
+
+The [Mac build](https://github.com/nnavyy/LiveTranslatorOverlay/actions/runs/52311319903) ran `bash MacApp/package-macos.sh` on each processor. The script checked the bundle signature and ran startup and interface smoke tests. The [publication run](https://github.com/nnavyy/LiveTranslatorOverlay/actions/runs/52410135562) validated the artifacts and published the original ZIPs from commit [659e60c](https://github.com/nnavyy/LiveTranslatorOverlay/commit/659e60cad2e62d544786f8d80f9c82f9b1785a03). Both public ZIPs matched the SHA-256 values below. These tests do not cover live conversations, permissions on a new Mac or Apple notarization.
+
+| Archive | SHA-256 |
+| --- | --- |
+| `LiveTranslatorOverlay-Mac-preview-osx-arm64.zip` | `9934ca8333344bc765340748e7a19533599e775bdf0e38a49d082ff25ef8934c` |
+| `LiveTranslatorOverlay-Mac-preview-osx-x64.zip` | `4dc6126edce0ac76599ec5df71bf1e6676b6c24cb8214fa46cbbfae423b51e64` |
+
+On a Mac, run `shasum -a 256 ~/Downloads/LiveTranslatorOverlay-Mac-preview-osx-*.zip` and compare the result for your processor with the table.
+
+The [repository review](reviews/2026-12-28-repository.md) covers archive contents, license notices and cleanup candidates.
 
 ## Stable download verification
 

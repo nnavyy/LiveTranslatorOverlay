@@ -4,7 +4,7 @@ The current Mac ZIPs (`LiveTranslator.app`) are **ad-hoc signed, not Apple Devel
 
 ## Download and open
 
-1. Download the `osx-arm64` (Apple Silicon M-series) or `osx-x64` (Intel) Mac archive from [GitHub Releases](https://github.com/nnavyy/LiveTranslatorOverlay/releases). macOS 14 or newer is required.
+1. On macOS 14 or later, open **Apple menu → About This Mac**. Download the v1.1.7 beta for [Apple silicon](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.7-ml-beta-mac-preview/LiveTranslatorOverlay-Mac-preview-osx-arm64.zip) if you see an Apple M-series chip, or [Intel](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.7-ml-beta-mac-preview/LiveTranslatorOverlay-Mac-preview-osx-x64.zip) if you see an Intel processor.
 2. Extract the ZIP and move `LiveTranslator.app` to **Applications**.
 3. Open the app. If the verification dialog appears, choose **Done** to keep the app.
 4. If you trust the official download (or built it yourself from source), open **Apple menu > System Settings > Privacy & Security**. In the **Security** section, find the message about LiveTranslator being blocked and choose **Open Anyway**.
@@ -22,6 +22,17 @@ This is an exception for the app you choose to trust; it does not mean the downl
 - Private on-device audio translation timer, plus Community rankings (when a `community.json` endpoint is configured) and voluntary Support development overview.
 
 Not included yet on macOS: Screen OCR and an automatic in-app updater.
+
+## Build on a Mac
+
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Xcode command line tools. From the repository root, run the commands below on an Apple silicon Mac. On an Intel Mac, replace `osx-arm64` with `osx-x64`. Use the matching processor because the packaging script launches the app for testing.
+
+```bash
+dotnet build MacApp/LiveTranslatorMac.csproj -c Release
+bash MacApp/package-macos.sh osx-arm64 "$PWD/bin/mac-preview"
+```
+
+The script checks the signature and runs the startup and user interface smoke tests. Find the ZIP in `bin/mac-preview`.
 
 ## Removing the Gatekeeper warning for public distribution
 
