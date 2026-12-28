@@ -30,3 +30,18 @@ The [regression checks](../tests/RegressionChecks/Program.cs) compare the assemb
 The [editor checks](../tests/LocalCpuChecks/DevProfileChecks.cs) cover mixing layers, changing colors, undo, photo switching, saving and reopening, and a JSON round trip. [Screenshots](avatars.md) show the editor with a sample profile. Account tests use fixtures. They do not perform live Google sign-in or update public rankings.
 
 Check the [GitHub Actions runs](https://github.com/nnavyy/LiveTranslatorOverlay/actions) for Windows packaging and the native Mac preview smoke tests. The Mac jobs run `bash MacApp/package-macos.sh` once for each processor architecture.
+
+## Stable download verification
+
+The existing v1.1.6 feed listed 123,268,587 bytes. GitHub's [published ZIP](https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Windows-x64.zip) contains 126,375,953 bytes. The corrected feed uses the downloaded file's size and SHA-256 hash. Both match GitHub's asset metadata. Reading the Windows and shared assembly metadata from the archive confirmed v1.1.6 for both. The stable URL and version are unchanged.
+
+To repeat the download check in PowerShell, run the following commands from the repository root.
+
+```powershell
+$feed = Get-Content updates/ml-stable.json -Raw | ConvertFrom-Json
+$package = $feed.packages.'win-x64'
+$file = Join-Path $env:TEMP 'LiveTranslatorOverlay-v1.1.6-verify.zip'
+Invoke-WebRequest $package.url -OutFile $file
+if ((Get-Item $file).Length -ne $package.size) { throw 'Unexpected size' }
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $package.sha256) { throw 'Unexpected SHA-256' }
+```

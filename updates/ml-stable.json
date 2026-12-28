@@ -1,12 +1,12 @@
-﻿{
-    "line":  "ml",
-    "channel":  "stable",
-    "version":  "1.1.6",
-    "packages":  {
-                     "win-x64":  {
-                                     "url":  "https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Windows-x64.zip",
-                                     "size":  123268587,
-                                     "sha256":  "D8B98535B44C6FD687E783794C1E779D48D7F2567EFB12353FBD18577F5759CA"
-                                 }
-                 }
+{
+  "line": "ml",
+  "channel": "stable",
+  "version": "1.1.6",
+  "packages": {
+    "win-x64": {
+      "url": "https://github.com/nnavyy/LiveTranslatorOverlay/releases/download/v1.1.6-ml/LiveTranslatorOverlay-Windows-x64.zip",
+      "size": 126375953,
+      "sha256": "9EF7974301CE40F7D90D37C68FFD9E7A8CAFAD33B5A02AF847225CB6A6B52984"
+    }
+  }
 }
